@@ -125,6 +125,7 @@ func _ready() -> void:
 	body = (load("res://models/player.glb") as PackedScene).instantiate()
 	body.rotation.y = PI
 	add_child(body)
+	var headlamps := Lantern.wear(body, body.find_children("*", "Skeleton3D", true, false)[0])
 	var shader: Shader = load("res://shaders/psx.gdshader")
 	for m: MeshInstance3D in body.find_children("*", "MeshInstance3D", true, false):
 		for s in m.mesh.get_surface_count():
@@ -165,8 +166,9 @@ func _ready() -> void:
 	view = View.new(self)
 	if real:
 		add_to_group("look")
+		for m: MeshInstance3D in headlamps:  # only his is switched on
+			Lantern.shine(m)
 		torch = SpotLight3D.new()
-		torch.position = Vector3(0.25, -0.4, -0.45)
 		torch.rotation.x = -0.08
 		torch.light_color = Color("fff0d0")
 		torch.light_energy = 9.0
@@ -253,6 +255,9 @@ func dress() -> void:
 			continue
 		var n := String(m.name)
 		var show := n.begins_with("body_") or n in LEAVES or n == "power_" + power
+		if n.begins_with("lamp_"):  # the headband that goes round what he has on his head
+			var helmet: String = outfit.get("helmet", "")
+			show = n == "lamp_" + (helmet if helmet else "bare")
 		for slot in rules.hidden_by.get(n, {}):
 			if outfit.get(slot, "") in rules.hidden_by[n][slot]:
 				show = false
@@ -273,6 +278,9 @@ func _unhandled_input(event: InputEvent) -> void:
 func _process(_delta: float) -> void:
 	if torch:  # not in the lobby, the plane or under the sand
 		torch.visible = not (still or flight != null or knocked_out or under > 0.0)
+		if torch.visible:  # it comes from the lamp on his head, and points where he looks
+			var head := skeleton.global_transform * skeleton.get_bone_global_pose(bone("Head")).origin
+			torch.global_position = head + Vector3.UP * 0.17 - pivot.global_basis.z * 0.22
 
 func _physics_process(delta: float) -> void:
 	if moves.ends:  # he is out, and falls over or spins into his vase

@@ -158,7 +158,7 @@ func begin(kind: String, at: Vector3, more := {}) -> void:
 	owned()
 
 func lamps() -> void:
-	## A weak warm lamp in every building, towards the back. Only the near ones are drawn.
+	## A scrap lantern in every building, towards the back. Only the near ones are drawn.
 	var lit: Array[Vector3] = []
 	for d in doors:
 		var back: Vector3 = ((d.inside - d.outside) * Vector3(1, 0, 1)).normalized()
@@ -166,17 +166,9 @@ func lamps() -> void:
 		if lit.any(func(o: Vector3): return o.distance_to(at) < 4.0):
 			continue
 		lit.append(at)
-		var glow := OmniLight3D.new()
-		glow.position = at
-		glow.light_color = Color("ffb45e")
-		glow.light_energy = 1.2
-		glow.omni_range = 4.5
-		glow.shadow_enabled = true  # or it would shine through the walls
-		glow.distance_fade_enabled = true
-		glow.distance_fade_begin = 28.0
-		glow.distance_fade_shadow = 22.0
-		glow.distance_fade_length = 8.0
-		add_child(glow)
+		var lamp := Lantern.new()
+		lamp.position = at
+		add_child(lamp)
 
 func finish() -> void:
 	var b: Dictionary = breaks[inner.pop_back()[0]]
