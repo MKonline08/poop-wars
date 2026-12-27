@@ -6,3 +6,4 @@
 *.wav binary
 *.ogg binary
 *.png binary
+downloads/** -text

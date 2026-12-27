@@ -1,6 +1,8 @@
 game/.godot/
 previews/
-downloads/
+downloads/*
+!downloads/base_characters/
+!downloads/animation_library/
 __pycache__/
 *.blend1
 game/override.cfg

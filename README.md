@@ -18,8 +18,9 @@ Install [Godot 4.8](https://godotengine.org/download) and open `game/project.god
 - `game/` the game
 - `models/` model sources
 - `tools/` scripts that make the models, textures and sounds, and run the tests
+- `downloads/` the original character and animation packs, used by `tools/make_character.py`
 
-The downloaded asset packs are not in the repo.
+The raw sound recordings are not in the repo, only the finished sounds.
 
 ## Credits
 
