@@ -1,0 +1,8 @@
+*.sh text eol=lf
+*.cmd text eol=crlf
+*.blend binary
+*.glb binary
+*.res binary
+*.wav binary
+*.ogg binary
+*.png binary
