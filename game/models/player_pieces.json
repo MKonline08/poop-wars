@@ -1,0 +1,77 @@
+{
+ "slots": [
+  "helmet",
+  "chest",
+  "arms",
+  "pants",
+  "boots"
+ ],
+ "tiers": [
+  "sticks",
+  "leather",
+  "trash"
+ ],
+ "hidden_by": {
+  "hair": {
+   "helmet": [
+    "sticks",
+    "leather",
+    "trash"
+   ]
+  },
+  "leaves": {
+   "pants": [
+    "sticks",
+    "leather",
+    "trash"
+   ]
+  },
+  "body_hips": {
+   "pants": [
+    "sticks",
+    "leather",
+    "trash"
+   ]
+  },
+  "body_legs": {
+   "pants": [
+    "leather",
+    "trash"
+   ]
+  },
+  "body_shoulders": {
+   "chest": [
+    "trash"
+   ]
+  },
+  "body_torso": {
+   "chest": [
+    "leather",
+    "trash"
+   ]
+  },
+  "body_feet": {
+   "boots": [
+    "leather"
+   ]
+  }
+ },
+ "powers": [
+  "trash_thrower",
+  "sand_burrower",
+  "water_flyer",
+  "stink_breath",
+  "camel_caller",
+  "mirage_maker",
+  "sand_kicker",
+  "cloud_maker",
+  "goat_herder",
+  "beard_swinger",
+  "dust_spinner",
+  "scrap_magnet",
+  "loud_shouter",
+  "thorn_grower",
+  "termite_builder",
+  "mango_trapper"
+ ]
+}

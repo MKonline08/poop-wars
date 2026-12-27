@@ -1,0 +1,6 @@
+game/.godot/
+previews/
+downloads/
+__pycache__/
+*.blend1
+game/override.cfg
