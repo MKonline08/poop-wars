@@ -6,3 +6,8 @@ downloads/*
 __pycache__/
 *.blend1
 game/override.cfg
+
+*.key
+*.pck
+*.exe
+.env

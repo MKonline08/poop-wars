@@ -1,0 +1,5 @@
+Poop Wars. All rights reserved.
+
+This is not open source. Nobody may copy, change, share or publish the code or the game without written permission from the owner.
+
+Parts made by others keep their own licenses: see Credits in README.md, game/sounds/SOURCES.md and the font licenses.

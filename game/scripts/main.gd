@@ -6,7 +6,12 @@ var info := MatchHud.new()  ## The part of the screen about the match.
 static var next_mode := ""  ## The tests choose a mode here. Without it they get practice.
 var player := Player.new()
 var storm := Storm.new()
+var film: Victory  ## While the end of a match is shown.
 var sky := SkyCount.new()
+var is_away := false  ## Another window is in front.
+var waits := false  ## The time stands still because of that.
+var had_mouse := false
+var holding := false  ## No shooting until he lets go of the mouse button once.
 var water := Water.new()
 var hud := Hud.new()
 var loot := LootMenu.new()  ## The window of a chest.
@@ -21,20 +26,27 @@ var flight: Flight  ## The plane and everybody in the air, only at the start of 
 static var straight_in := false  ## The next world starts without the lobby.
 var filling := false
 var testing := Array(OS.get_cmdline_user_args()).any(func(a): return not a.begins_with("world="))  ## Tests never grab the mouse.
+var thunder := Thunder.new()
 var lying := []  ## Things on the floor: {kind, pos, model, n, tier}
 @onready var map: ArenaMap = $Map
 
 func _ready() -> void:
+	if Net.serve(self):  # net
+		return
 	randomize()
+	($Look as Node).call("land", map.land_kind)
 	player.name = "Player"
+	Settings.fetch()
+	player.looks = Settings.looks.duplicate()
 	add_child(player)
 	player.global_transform.origin = (map.starts.pick_random() if testing else Menu.best_start(map)).origin
-	player.pivot.rotation.y = atan2(player.position.x, player.position.z)
+	player.pivot.rotation.y = atan2(player.position.x - map.square_at.x, player.position.z - map.square_at.y)
 	player.facing = player.pivot.rotation.y + PI
 	player.body.rotation.y = player.facing
 	player.power = player.rules.powers.pick_random()
 	player.dress()
-	var lying_guns := Loot.fill(map.loot, map.guns, player.rules.slots, randi())
+	Loot.square = map.square_at
+	var lying_guns := Loot.fill(map.loot, map.guns, player.rules.slots, Net.dice(randi()))  # net
 	add_child(Opened.new(map.loot))
 	add_child(water)
 	player.water = water
@@ -46,13 +58,15 @@ func _ready() -> void:
 	damage.map = map
 	damage.powers = powers
 	add_child(damage)
+	damage.spilled.connect(spill)
 	water.damage = damage
 	animals.map = map
 	damage.animals = animals
 	add_child(animals)
-	player.gun_empty.connect(func(): say("This gun is empty. Fill it at a well or the pond", 2.5))
-	player.ate.connect(func(kind): say("You ate: %s" % Items.label(kind), 1.5))
-	player.not_hungry.connect(func(): say("You are full", 1.5))
+	player.slid.connect(func(): player.pull = maxf(player.pull, 0.35))
+	player.gun_empty.connect(func(): say("This gun is empty. Fill it at a well, the pond or with a water bottle", 2.5))
+	player.ate.connect(func(kind): say("Your guns got half a tank" if kind == "water" else ("You took: %s. %s" % [Items.label(kind), Items.EAT[kind].about]) if Items.is_drug(kind) else "You ate: %s" % Items.label(kind), 2.5 if Items.is_drug(kind) else 1.5))
+	player.not_needed.connect(func(kind): say("Your guns are full" if kind == "water" else "You are healthy already" if Items.is_drug(kind) else "You are not tired", 1.5))
 	for g in lying_guns:
 		drop(g.kind, g.pos, g.n, g.tier)
 	storm.map = map
@@ -63,15 +77,20 @@ func _ready() -> void:
 	weather.map = map
 	weather.powers = powers
 	add_child(weather)
+	thunder.storm = storm
+	thunder.look = $Look
+	add_child(thunder)
 	game.main = self
 	game.map = map
 	game.storm = storm
 	add_child(game)
+	sky.hud = hud
 	add_child(sky)
 	hud.map = map
 	hud.storm = storm
 	hud.player = player
 	hud.loot = loot
+	hud.bags.dropped.connect(toss)
 	loot.hud = hud
 	loot.p = player
 	loot.opened.connect(func(): grab(false))
@@ -84,7 +103,9 @@ func _ready() -> void:
 	info.game = game
 	info.hud = hud
 	add_child(info)
-	if testing or straight_in:
+	if Net.start(self):  # net
+		return
+	if testing and not Menu.online_test or straight_in:
 		straight_in = false
 		begin()
 	else:
@@ -95,12 +116,15 @@ func lobby() -> void:
 	menu.player = player
 	menu.map = map
 	menu.icons = hud.icons
+	menu.alone = not Menu.online_test and Array(OS.get_cmdline_user_args()).any(func(a): return not a.begins_with("world="))  # net
 	menu.play.connect(begin)
 	menu.flies = func(): return mode_now() != "practice"
 	hud.visible = false
 	sky.visible = false
 	add_child(menu)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	if not (menu.online() and QueueOnline.again(menu)):  # net
+		LobbyOnline.again(menu)
 
 func mode_now() -> String:
 	return next_mode if next_mode else "practice" if testing else Settings.v.mode
@@ -140,6 +164,7 @@ func take_off() -> void:
 	looking.queue_free()
 	looking = null
 	if menu:
+		menu.hush(self)
 		menu.queue_free()
 		menu = null
 	player.still = false
@@ -163,8 +188,8 @@ func begin() -> void:
 	game.start()
 
 func straw() -> void:
-	## The practice dummies. They come before the player in the tree.
-	for i in map.dummies.size():
+	## The practice dummies, only in practice. They come before the player in the tree.
+	for i in map.dummies.size() if game.mode == "practice" else 0:
 		var d := Dummy.new()
 		d.transform = map.dummies[i]
 		d.out.connect(func(): hud.knocked("You soaked Dummy %d" % (i + 1), "power_" + player.power if water.last_gun == "power" else Items.key({"kind": water.last_gun, "tier": water.last_tier})))
@@ -173,6 +198,9 @@ func straw() -> void:
 
 func again(straight := false) -> void:
 	## A new match in a new world, or back to the lobby.
+	if Net.on:  # net
+		Net.room.done()
+		return
 	straight_in = straight
 	get_tree().paused = false
 	get_tree().reload_current_scene()
@@ -183,6 +211,39 @@ func grab(on: bool) -> void:
 	player.aiming = false
 	if not testing:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if on else Input.MOUSE_MODE_VISIBLE
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and not testing:
+		away(true)
+	elif what == NOTIFICATION_APPLICATION_FOCUS_IN and not testing:
+		away(false)
+
+func away(gone_: bool) -> void:
+	## He went to another window: everything waits, and the computer gets a rest. When he comes back it goes on by itself.
+	if gone_ == is_away or not is_node_ready():
+		return
+	is_away = gone_
+	get_tree().call_group("look", "apply")
+	if gone_:
+		player.trigger = false
+		player.aiming = false
+		player.fresh = false
+		had_mouse = Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		waits = Match.can_pause and not menu and not looking and not pause and not get_tree().paused
+		if waits:
+			get_tree().paused = true
+		return
+	Input.flush_buffered_events()
+	holding = true  # the click that brings him back is not a shot
+	if waits:
+		waits = false
+		get_tree().paused = false
+	if had_mouse and not pause:
+		await get_tree().process_frame
+		await get_tree().process_frame  # Windows gives the mouse a moment later
+		if not is_away and not pause and not hud.open and not testing:
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 func stop() -> void:
 	## Esc: the menu on the side. Everything stands still behind it.
@@ -205,9 +266,18 @@ func go_on() -> void:
 	player.listens = true
 	grab(not info.busy())
 
+func show_map(on: bool) -> void:
+	if on and loot.on():
+		loot.close()
+	if on and hud.open:
+		open_backpack(false)
+	hud.big.on = on
+
 func open_backpack(on: bool) -> void:
+	if on:
+		hud.big.on = false
 	hud.open = on
-	hud.dragging = -1
+	hud.bags.reset()
 	grab(not on)
 
 func new_power(what: String) -> void:
@@ -218,6 +288,8 @@ func new_power(what: String) -> void:
 
 func drop(kind: String, at: Vector3, n := -1.0, tier := "grey") -> Dictionary:
 	## Puts something on the floor. New guns are full, dropped ones keep the water they had.
+	if Net.client and not Net.replay:  # net
+		return Net.game.toss(kind, n if n >= 0.0 else Items.full(kind), tier)
 	var m := Items.model(kind, tier, n)
 	var flat := Basis(Vector3.BACK, PI / 2) if kind in Guns.ALL else Basis.IDENTITY if kind == "vase" or Pieces.is_armor(kind) else Basis(Vector3.RIGHT, -PI / 2 + 0.12)
 	m.transform = Transform3D(Basis(Vector3.UP, randf() * TAU) * flat * m.basis, at)
@@ -228,6 +300,22 @@ func drop(kind: String, at: Vector3, n := -1.0, tier := "grey") -> Dictionary:
 	if kind == "vase":
 		game.put_down(lying[-1])
 	return lying[-1]
+
+func spill(spot: Dictionary) -> void:
+	## A chest broke: what was in there falls on the floor under it.
+	if spot.get("gone", false):
+		return
+	spot.gone = true
+	spot.open = true
+	var space := get_world_3d().direct_space_state
+	for item in spot.items:
+		var to: Vector3 = spot.pos + Vector3(randf_range(-0.7, 0.7), 0.3, randf_range(-0.7, 0.7))
+		await get_tree().physics_frame  # what broke has to be gone first
+		await get_tree().physics_frame
+		var ground := space.intersect_ray(PhysicsRayQueryParameters3D.create(to, to + Vector3.DOWN * 40.0, 1))
+		var out := Pieces.loose(item)
+		drop(out.kind, (ground.position if ground else map.spot(Vector2(to.x, to.z))) + Vector3.UP * 0.06, out.get("n", -1.0), Items.tier(out))
+	spot.items = []
 
 func floor_by(way: Vector3) -> Vector3:
 	## A free spot on the floor in that direction, never behind a wall.
@@ -250,6 +338,11 @@ func let_go(from := -1, all := false) -> void:
 	if out:
 		drop(out.kind, floor_by(Vector3(sin(player.facing), 0, cos(player.facing))), out.n, Items.tier(out))
 
+func toss(item: Dictionary) -> void:
+	## Something out of the backpack screen lands in front of him.
+	var out := Pieces.loose(item)
+	drop(out.kind, floor_by(Vector3(sin(player.facing), 0, cos(player.facing))), out.n, Items.tier(out))
+
 func near_thing(p := player) -> Dictionary:
 	var best := {}
 	var far := 1.7
@@ -261,9 +354,25 @@ func near_thing(p := player) -> Dictionary:
 	return best
 
 func pick_up(g: Dictionary, p := player) -> void:
+	if g.kind == "vase" and not game.his_team(g, p):
+		return
+	if Net.client:  # net
+		Net.game.wants(g)
+		return
+	if p.real and g.kind != "vase":  # into the hot bar or the backpack. Armor waits there until he puts it on himself
+		var rest := p.store(Pieces.packed(g.kind) if Pieces.is_armor(g.kind) else {"kind": g.kind, "n": g.n, "tier": g.tier} if g.kind in Guns.ALL else {"kind": g.kind, "n": g.n})
+		if rest.is_empty():
+			lying.erase(g)
+			g.model.queue_free()
+			say(("In your backpack: %s. Press %s to put it on" % [game.label(g), Settings.label("backpack")]) if Pieces.is_armor(g.kind) else "Picked up: %s%s" % [game.label(g), " x%d" % g.n if g.kind in Items.EAT and g.n > 1 else ""], 2.5)
+			return
+		g.n = rest.n
+		if Pieces.is_armor(g.kind):
+			say("Your backpack is full", 2.0)
+			return
 	lying.erase(g)
 	g.model.queue_free()
-	if Pieces.is_armor(g.kind):  # goes on his body, what he wore there stays behind
+	if Pieces.is_armor(g.kind):  # a bot: goes on his body, what he wore there stays behind
 		var was := p.put_on(g.kind)
 		if was:
 			drop(was, g.pos)
@@ -275,7 +384,16 @@ func pick_up(g: Dictionary, p := player) -> void:
 			drop(old.kind, g.pos, old.n, Items.tier(old))
 	if p != player:
 		return
-	say(("You put on: %s%s" if Pieces.is_armor(g.kind) else "Picked up: %s%s") % [game.label(g), " x%d" % g.n if g.kind in Items.FOOD and g.n > 1 else ""], 2.5)
+	say("Picked up: %s%s" % [game.label(g), " x%d" % g.n if g.kind in Items.EAT and g.n > 1 else ""], 2.5)
+
+func water_spot(from: Vector3) -> Vector3:
+	## Where he puts his gun in the water: the middle of the closest well, or a step into the pond.
+	var here := Vector2(from.x, from.z)
+	for w: Vector2 in map.wells:
+		if here.distance_to(w) < 3.4:
+			return map.spot(w, 0.2) + Vector3.UP * 0.9
+	var to: Vector2 = here + (map.oasis_at - here).limit_length(1.2)
+	return Vector3(to.x, minf(from.y, map.height(to.x, to.y)), to.y)
 
 func at_water() -> bool:
 	var p := Vector2(player.global_position.x, player.global_position.z)
@@ -319,7 +437,7 @@ func _process(delta: float) -> void:
 	if menu or looking:
 		return
 	sky.show_number(left())
-	sky.visible = player.flight == null
+	sky.visible = player.flight == null and film == null
 	hud.prompt = ""
 	if player.flight or player.knocked_out or game.over or not player.listens:
 		loot.close()
@@ -335,22 +453,27 @@ func _process(delta: float) -> void:
 	elif spot:
 		hud.prompt = Settings.label("use") + (": look into %s again" if spot.open else ": search %s") % spot.kind
 	elif g:
-		hud.prompt = Settings.label("use") + ": %s %s" % ["put on" if Pieces.is_armor(g.kind) else "swap for" if player.room(g.kind) < 0 else "take", game.label(g) + (" x%d" % g.n if g.kind in Items.FOOD and g.n > 1 else "")]
+		hud.prompt = Settings.label("use") + ": %s %s" % ["swap for" if not Pieces.is_armor(g.kind) and player.room(g.kind) < 0 and (g.kind == "vase" or not player.pack.has({})) else "take", game.label(g) + (" x%d" % g.n if g.kind in Items.EAT and g.n > 1 else "")]
 	elif at_water() and (player.not_full() or player.thirsty()):
 		hud.prompt = Settings.label("use") + ": hold to %s" % ("fill your guns and drink" if player.not_full() else "drink")
 		filling = Settings.down("use")
 	elif not at_water() or not Settings.down("use"):
 		filling = false
 	if filling and at_water() and Settings.down("use"):
-		player.at_the_water(delta)
+		player.at_the_water(delta, water_spot(player.global_position))
 	player.lift = Settings.down("power")
 	player.aiming = player.cough == 0.0 and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and player.gun() != ""
 	if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		player.trigger = Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+		holding = holding and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+		player.trigger = Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and not holding
 
 func _unhandled_input(event: InputEvent) -> void:
 	if menu or looking:
 		return
+	if event is InputEventKey and event.pressed and not event.echo and not pause and not game.over and not (flight and flight.film):
+		if event.physical_keycode == Settings.keys.map or hud.big.on and event.physical_keycode == KEY_ESCAPE:
+			show_map(not hud.big.on)
+			return
 	if player.knocked_out or game.over or pause or player.flight:  # only the menu works
 		if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_ESCAPE and not game.over and not pause:
 			stop()
@@ -363,7 +486,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif hud.open and event.physical_keycode == KEY_ESCAPE:
 			open_backpack(false)
 		elif hud.open and event.physical_keycode == Settings.keys.drop:
-			let_go(hud.over)
+			hud.bags.throw_out(hud.bags.over, false)
 		elif event.physical_keycode == Settings.keys.use and not player.tied():
 			if game.throw_in(player):
 				pass
@@ -375,6 +498,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			player.select(event.physical_keycode - KEY_1)
 		elif event.physical_keycode == Settings.keys.drop and not player.tied():
 			let_go()
+		elif event.physical_keycode == Settings.keys.reload:
+			player.reload()
 		elif event.physical_keycode == Settings.keys.power:
 			var why := powers.use(player)
 			if why:
@@ -385,13 +510,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif event.physical_keycode == KEY_ESCAPE:
 			stop()
 	elif hud.open and event is InputEventMouse:
-		var out: Array = hud.mouse(event)
-		if out:
-			let_go(out[0], out[1])
+		hud.bags.mouse(event)
 	elif event is InputEventMouseButton and event.pressed:
 		if event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 			player.select(player.slot + (1 if event.button_index == MOUSE_BUTTON_WHEEL_DOWN else -1))
 		elif Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and not testing:
 			grab(true)
-		elif event.button_index == MOUSE_BUTTON_LEFT:
+		elif event.button_index == MOUSE_BUTTON_LEFT and not holding:
 			player.fresh = true

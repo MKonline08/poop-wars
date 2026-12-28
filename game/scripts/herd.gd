@@ -25,7 +25,8 @@ func _ready() -> void:
 		skin.shader = load("res://shaders/animals.gdshader")
 		skin.set_shader_parameter("tiles", Kit.painted.tiles)
 		skin.set_shader_parameter("drift", load("res://textures/drift.png"))
-		skin.set_shader_parameter("hip", 0.45)
+		skin.set_shader_parameter("hip", Animals.STRIDE.goat[2])
+		skin.set_shader_parameter("four", true)
 		skin.set_shader_parameter("neck", Vector2(0.62, 0.32))
 	var m := MultiMesh.new()
 	m.transform_format = MultiMesh.TRANSFORM_3D
@@ -70,9 +71,13 @@ func run(g: Dictionary, delta: float) -> void:
 	if g.wait > 0.0:
 		return
 	g.butt = maxf(g.butt - delta, 0.0)
-	g.step += delta * 17.0
+	g.step += TAU * g.speed * delta / (Animals.STRIDE.goat[1] * 1.35 * g.big)
 	var but := powers.get_tree().get_nodes_in_group("people")
 	var wall := powers.ray(g.pos + Vector3.UP * 0.55, g.pos + Vector3.UP * 0.55 + g.way * 0.9, but)
+	for s in [-0.32, 0.32]:  # as wide as a goat
+		if not wall:
+			var beside: Vector3 = g.pos + Vector3.UP * 0.55 + g.way.cross(Vector3.UP) * s
+			wall = powers.ray(beside, beside + g.way * 0.8, but)
 	if wall and wall.normal.y < 0.6:
 		if powers.ray(g.pos + Vector3.UP * 1.45, g.pos + Vector3.UP * 1.45 + g.way * 1.3, but):
 			# too high: round it, or it gives up
@@ -98,7 +103,7 @@ func run(g: Dictionary, delta: float) -> void:
 		powers.puff(g.pos + Vector3.UP * 0.15, Vector3.UP * 0.7, 0.6, randf_range(0.45, 0.8), Color(Powers.SAND, 0.8), 0.3)
 	for t: Node3D in powers.people(powers.alive(who)):
 		var to: Vector3 = t.global_position - g.pos
-		if absf(to.y) < 1.7 and Vector2(to.x, to.z).length() < 1.15 and hits.get(t, 0) < 3 and powers.again(self, t, 0.28):
+		if absf(to.y) < 1.7 and Vector2(to.x, to.z).length() < 1.15 and hits.get(t, 0) < 3 and powers.open_way(g.pos + Vector3.UP * 0.7, t) and powers.again(self, t, 0.28):
 			hits[t] = hits.get(t, 0) + 1
 			g.butt = 0.3
 			t.feel("push", g.way * 11.0 + Vector3.UP * 5.5)
@@ -109,9 +114,10 @@ func draw() -> void:
 	for i in goats.size():
 		var g: Dictionary = goats[i]
 		var size: float = 0.001 if g.gone or g.wait > 0.0 else g.big * 1.05
-		var step := floorf(g.step * Player.POSES / 17.0) * 17.0 / Player.POSES  # in poses, like everyone
-		var hop := absf(sin(step * 0.5)) * 0.14 if g.up == 0.0 else 0.0
+		var step: float = g.step
+		var gait := Animals.gait("goat", step, Animals.KINDS.goat.run)
+		var hop := absf(sin(step)) * 0.10 if g.up == 0.0 else 0.0
 		var turn := Basis(Vector3.UP, atan2(g.way.x, g.way.z)) * Basis(Vector3.RIGHT, clampf(-g.up * 0.07, -0.6, 0.6) + sin(step) * 0.07)
 		drawing.multimesh.set_instance_transform(i, Transform3D(turn * Basis.from_scale(Vector3.ONE * size), g.pos + Vector3.UP * hop))
 		drawing.multimesh.set_instance_color(i, g.tint)
-		drawing.multimesh.set_instance_custom_data(i, Color(step, 0.85, 1.0 if g.butt > 0.0 else 0.45, 0.0))
+		drawing.multimesh.set_instance_custom_data(i, Color(gait.x, gait.y, 1.0 if g.butt > 0.0 else 0.45, 0.0))

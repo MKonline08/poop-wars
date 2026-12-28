@@ -273,6 +273,33 @@ bolt.box(-0.085, -0.070, 0.082, 0.094, 0.020, "steel", -0.034)
 bolt.box(-0.092, -0.062, 0.070, 0.096, 0.011, "rubber", -0.060)
 bolt.build("sniper_pump")
 
+# the heavy one: a water pipe with a pump bottle under it and two legs folded along the barrel. Three shots
+heavy = Gun()
+heavy.plate([(-0.50, 0.090), (-0.50, -0.070), (-0.43, -0.076), (-0.30, -0.020), (-0.14, 0.030), (-0.14, 0.100), (-0.40, 0.112)], 0.025, "wood")
+heavy.plate([(-0.530, 0.100), (-0.500, 0.100), (-0.500, -0.080), (-0.530, -0.074)], 0.030, "rubber")
+heavy.plate([(-0.040, 0.045), (0.022, 0.045), (-0.012, -0.092), (-0.066, -0.082)], 0.018, "wood")
+heavy.box(-0.15, 0.24, 0.036, 0.110, 0.028, "metal")
+heavy.round([(0.24, 0.024), (0.30, 0.018), (0.94, 0.016)], 0.082, "steel", 8)
+heavy.round([(0.93, 0.030), (0.96, 0.034), (1.05, 0.034), (1.07, 0.026)], 0.082, "orange", 8)
+heavy.box(0.975, 1.035, 0.040, 0.124, 0.024, "rubber")
+heavy.round([(0.22, 0.020), (0.255, 0.052), (0.55, 0.052), (0.60, 0.018)], -0.004, "water", 8, front="orange")
+heavy.round([(0.285, 0.056), (0.310, 0.056)], -0.004, "tape", 8)
+heavy.round([(0.495, 0.056), (0.520, 0.056)], -0.004, "tape", 8)
+heavy.box(0.290, 0.305, 0.030, 0.112, 0.022, "tape")
+heavy.box(0.500, 0.515, 0.030, 0.108, 0.022, "tape")
+for s in (-1, 1):
+    heavy.box(0.62, 0.90, 0.036, 0.050, 0.007, "steel", 0.024 * s)
+heavy.box(0.60, 0.63, 0.032, 0.092, 0.032, "metal")
+heavy.round([(-0.17, 0.030), (-0.11, 0.021), (0.10, 0.021), (0.14, 0.036), (0.23, 0.036)], 0.186, "metal", 7, back="glass", front="glass")
+heavy.box(-0.06, -0.02, 0.106, 0.170, 0.010, "steel")
+heavy.box(0.07, 0.11, 0.106, 0.170, 0.010, "steel")
+heavy.plate([(-0.40, 0.116), (-0.30, 0.110), (-0.30, -0.026), (-0.40, -0.066)], 0.028, "cloth")
+heavy.build("heavy")
+bolt = Gun()
+bolt.box(-0.120, -0.095, 0.080, 0.098, 0.028, "steel", -0.042)
+bolt.box(-0.130, -0.088, 0.064, 0.100, 0.014, "rubber", -0.078)
+bolt.build("heavy_pump")
+
 # the half automatic one, with a hole in its stock
 dmr = Gun()
 dmr.plate([(-0.13, 0.044), (0.17, 0.038), (0.17, 0.100), (0.11, 0.122), (-0.11, 0.122), (-0.13, 0.100)], 0.021, "metal")
@@ -398,7 +425,7 @@ print("SAVED", out, out.stat().st_size)
 
 # a picture of all of them, side on
 scene = bpy.context.scene
-for i, name in enumerate(("sniper", "dmr", "rocket", "lmg", "ak", "shotgun", "smg", "bucket", "hose", "uzi", "revolver", "pistol")):
+for i, name in enumerate(("heavy", "sniper", "dmr", "rocket", "lmg", "ak", "shotgun", "smg", "bucket", "hose", "uzi", "revolver", "pistol")):
     for part in (name, name + "_pump"):
         if part in bpy.data.objects:
             bpy.data.objects[part].location = (0, -1.75 * (i % 3), -0.55 * (i // 3))

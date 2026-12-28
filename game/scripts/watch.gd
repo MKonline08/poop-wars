@@ -102,7 +102,7 @@ func words() -> void:
 	var by := game.fighter(fighter.by)
 	if age < FIRST:
 		small.text = "YOU ARE OUT"
-		big.text = "%s got you" % by.name if by else "The storm got you" if fighter.player.hurt_what == "storm" else "Now you are a vase" if fighter.vase else "You are out"
+		big.text = "%s got you" % by.name if by else "The storm got you" if fighter.player.hurt_what == "storm" else "The fire got you" if fighter.player.hurt_what == "fire" else "Now you are a vase" if fighter.vase else "You are out"
 		return
 	var hope := game.can_return(fighter)
 	small.text = "WATCHING" + ("  -  your team can still bring you back" if hope else "")

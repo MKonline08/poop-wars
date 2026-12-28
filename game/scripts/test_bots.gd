@@ -74,6 +74,9 @@ func whole(mode: String) -> void:
 			f.player.global_position = game.beside(at)
 			bot_of(f.player).wake_up()
 	var names := {}
+	var reloads := [0, 0, 0]
+	var busy_with := {}
+	var drinks := {}
 	for f in game.fighters:
 		shots[f.player] = [0, 0]
 		names[f.id] = "%s(%d)" % [f.name, f.team]
@@ -109,6 +112,19 @@ func whole(mode: String) -> void:
 			if p.gun() and now[0] == was[0] and now[1] == was[1] and now[2] < was[2]:
 				shots[p][0] += 1
 			water[p] = now
+			if p.reloading > 0.0 and not p in busy_with:
+				reloads[0] += 1
+				reloads[1] += int(p.bag[p.slot].n < 1.0)
+			if p.reloading > 0.0:
+				busy_with[p] = true
+			else:
+				busy_with.erase(p)
+			if p.thing() == "water" and p.eating > 0.0 and not p in drinks:
+				reloads[2] += 1
+			if p.thing() == "water" and p.eating > 0.0:
+				drinks[p] = true
+			else:
+				drinks.erase(p)
 			if steps % 30 == 0:
 				var b := bot_of(p)
 				plans[b.plan] = plans.get(b.plan, 0) + 1
@@ -143,6 +159,7 @@ func whole(mode: String) -> void:
 		stuck = maxf(stuck, b.stuck_most)
 		print("END place %d  %s  good %.2f  knockouts %d  damage %d  shots %d  hit %d %%  storm %.0f s  stuck %.1f s  freed %d" % [f.place, names[f.id], b.good, f.knockouts, f.damage, s[0], 100.0 * s[1] / maxf(s[0], 1), storm_time[f.id], b.stuck_most, b.nudges])
 	print("RESULT world ", main.map.world, " ", mode, "  over ", game.over, " after ", int(game.time), " s, winner team ", game.winner, ", knockouts ", causes, ", first hit ", int(first_hit), " s, hits ", int(100.0 * hit / maxi(fired, 1)), " % of ", fired, " shots, searched ", searched, " of ", main.map.loot.size(), ", comebacks ", backs)
+	print("RESULT reloads %d, with a bottle %d, bottles used in the hand %d" % reloads)
 	print("RESULT without a gun at the end: ", game.fighters.filter(func(f): return bot_of(f.player).armed_at < 0.0).size(), ", first gun after ", game.fighters.map(func(f): return int(bot_of(f.player).armed_at)))
 	print("RESULT longest stuck ", snappedf(stuck, 0.1), " s, freed ", nudged, " times, longest in one place ", longest, " s: ", longest_what)
 	var sum := 0
@@ -158,7 +175,7 @@ func place(p: Player, at: Vector2, to: Vector2) -> void:
 	p.global_position = main.map.spot(at) + Vector3.UP * 0.1
 	p.velocity = Vector3.ZERO
 	p.health = 100.0
-	p.food = 100.0
+	p.stamina = 100.0
 	p.thirst = 100.0
 	p.cool = 99.0  # no powers here
 	p.knocked_out = false

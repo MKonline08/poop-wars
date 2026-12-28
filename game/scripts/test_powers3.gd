@@ -123,7 +123,7 @@ func whirl() -> void:
 
 func magnet() -> void:
 	var f := await meet("scrap_magnet", 9.0)
-	main.drop("banana", spot(6, 3), 2.0)
+	main.drop("hotdog", spot(6, 3), 2.0)
 	var loot: Dictionary = main.lying[-1]
 	press()
 	await check.ticks(20)

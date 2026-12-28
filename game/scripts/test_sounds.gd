@@ -40,8 +40,8 @@ func run(check: Node) -> void:
 	p.at_the_water(0.01)
 	main.water.shoot("rocket", p.global_position + Vector3.UP * 2.0, Vector3(0.3, -0.5, 0.3).normalized(), p)
 	await wait(1.0)
-	p.carry(["mango"] if "mango" in Items.FOOD else [Items.FOOD.keys()[0]])
-	p.food = 20.0
+	p.carry(["mango"] if "mango" in Items.EAT else [Items.EAT.keys()[0]])
+	p.stamina = 20.0
 	p.fresh = true
 	await wait(0.4)
 	for power in Powers.ALL:

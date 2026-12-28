@@ -13,6 +13,8 @@ const KINDS := {
 	"vulture": {"count": 6, "walk": 7.0, "run": 7.0, "shy": 0.0, "step": 1.2, "seen": 900.0, "big": 0.0, "home": 0.0},
 	"butterfly": {"count": 26, "walk": 0.9, "run": 2.0, "shy": 1.5, "step": 17.0, "seen": 40.0, "big": 0.1, "home": 5.0},
 	"weed": {"count": 12, "walk": 2.4, "run": 2.4, "shy": 0.0, "step": 1.0, "seen": 140.0, "big": 0.4, "home": 0.0}}
+## How far an animal gets with one step of every leg, in metres, walking and running, and how high its hips are.
+const STRIDE := {"chicken": [0.27, 1.0, 0.2], "goat": [0.62, 2.1, 0.45], "lizard": [0.22, 1.2, 0.1], "bird": [0.11, 0.3, 0.06]}
 const WIND := Vector2(-0.88, -0.48)  ## The same way the clouds go.
 
 var map: ArenaMap
@@ -32,7 +34,8 @@ func _ready() -> void:
 		Kit.paint()
 		paint.set_shader_parameter("tiles", Kit.painted.tiles)
 		paint.set_shader_parameter("drift", load("res://textures/drift.png"))
-		paint.set_shader_parameter("hip", {"chicken": 0.2, "goat": 0.45, "lizard": 0.1, "bird": 0.06}.get(kind, 0.0))
+		paint.set_shader_parameter("hip", STRIDE[kind][2] if kind in STRIDE else 0.0)
+		paint.set_shader_parameter("four", kind in ["goat", "lizard"])
 		paint.set_shader_parameter("neck", {"chicken": Vector2(0.32, 0.12), "goat": Vector2(0.62, 0.32), "bird": Vector2(0.13, 0.05)}.get(kind, Vector2.ZERO))
 		var one := kit.mesh_node(paint)
 		var herd := MultiMeshInstance3D.new()
@@ -86,7 +89,8 @@ func model(kind: String) -> Kit:
 					k.box(at(x, 0.505, 0.19), Vector3(0.012, 0.022, 0.022), "#1c1410", true))
 			for s in [[-0.05, 0.8], [0.05, 0.6]]:
 				limb(k, s[1], func():
-					k.box(at(s[0], 0.0, 0.0), Vector3(0.022, 0.2, 0.022), "#c98a34")
+					k.box(at(s[0], 0.0, 0.0), Vector3(0.022, 0.1, 0.022), "#c98a34")
+					k.box(at(s[0], 0.1, 0.0), Vector3(0.03, 0.12, 0.03), "#c98a34")
 					k.box(at(s[0], 0.0, 0.03), Vector3(0.06, 0.015, 0.09), "#c98a34"))
 			for x in [-1.0, 1.0]:
 				k.ico(Transform3D(Basis.from_scale(Vector3(0.035, 0.09, 0.14)), Vector3(x * 0.125, 0.31, -0.01)), "fur#a88f6c", false)
@@ -105,7 +109,9 @@ func model(kind: String) -> Kit:
 					k.box(at(x * 0.068, 0.94, 0.56), Vector3(0.012, 0.03, 0.03), "#15100c", true))
 			for s in [[-0.11, 0.25, 0.8], [0.11, 0.25, 0.6], [-0.11, -0.26, 0.6], [0.11, -0.26, 0.8]]:
 				limb(k, s[2], func():
-					k.tube(at(s[0], 0.0, s[1]), 0.03, 0.055, 0.5, 4, "fur#d9cdb8" if s[1] < 0.0 else "fur#7a5236", false)
+					var fur: String = "fur#d9cdb8" if s[1] < 0.0 else "fur#7a5236"
+					k.tube(at(s[0], 0.0, s[1]), 0.028, 0.038, 0.25, 5, fur, false)  # in two parts, so it can bend
+					k.tube(at(s[0], 0.25, s[1]), 0.038, 0.075, 0.27, 5, fur, false)
 					k.tube(at(s[0], 0.0, s[1]), 0.04, 0.035, 0.06, 4, "#2c231d"))
 		"lizard":
 			ball(k, 0, 0.075, 0, Vector3(0.05, 0.035, 0.13), "fur#3f6f8f")
@@ -187,7 +193,7 @@ func room_for(p: Vector2, a: Dictionary) -> bool:
 	for t in map.taken:
 		if t[1] < 15.0 and absf(p.x - t[0].x) < t[1] + 1.0 and p.distance_to(t[0]) < t[1] + KINDS[a.kind].big * 0.6:
 			return false
-	return p.distance_to(map.oasis_at) > map.pond + 0.8 and p.length() > 4.6
+	return p.distance_to(map.oasis_at) > map.pond + 0.8 and p.distance_to(map.square_at) > 4.6
 
 # ---------------------------------------------------------------------- what they do
 func scare(from: Vector3, how_far: float, toss := false) -> void:
@@ -267,7 +273,11 @@ func _physics_process(delta: float) -> void:
 			# legs and heads move in poses, like the players
 			if a.held + delta * 0.5 >= 1.0 / Player.POSES or a.drawn.is_empty():
 				a.held = 0.0
-				a.drawn = [fmod(a.step, TAU * 8.0), clampf(a.speed / k.run, 0.0, 1.0) * 0.75 if a.fly == 0.0 else 0.0, a.peck, a.wing]
+				a.drawn = [0.0, 0.0, a.peck, a.wing]
+			# but the legs always go with the ground, or it would look like gliding
+			var gait_ := gait(kind, a.step, a.speed if a.fly == 0.0 and a.up == 0.0 else 0.0)
+			a.drawn[0] = gait_.x
+			a.drawn[1] = gait_.y
 			var turn := Basis(Vector3.UP, a.way)
 			if kind == "weed":
 				turn = Basis(Vector3(-WIND.y, 0, WIND.x).normalized() * -1.0, a.roll) * turn
@@ -275,11 +285,32 @@ func _physics_process(delta: float) -> void:
 				turn = turn * Basis(Vector3.BACK, 0.32)
 			elif a.roll > 0.0:
 				turn = turn * Basis(Vector3.RIGHT, a.roll * TAU)
+			elif kind in ["goat", "chicken", "lizard"] and a.up == 0.0 and far < 45.0:  # it leans with the hill
+				var ahead := Vector3(sin(a.way), 0, cos(a.way)) * (0.35 if kind == "goat" else 0.15)
+				var rise := map.height(a.pos.x + ahead.x, a.pos.z + ahead.z) - map.height(a.pos.x - ahead.x, a.pos.z - ahead.z)
+				turn = turn * Basis(Vector3.RIGHT, -clampf(atan2(rise, ahead.length() * 2.0), -0.6, 0.6))
 			herd.set_instance_transform(n, Transform3D(turn * Basis.from_scale(Vector3.ONE * float(a.big)), a.pos + Vector3.UP * a.up))
 			herd.set_instance_custom_data(n, Color(a.drawn[0], a.drawn[1], a.drawn[2], a.drawn[3]))
 			herd.set_instance_color(n, a.tint)
 			n += 1
 		herd.visible_instance_count = n
+
+static func runs(kind: String, speed: float) -> float:
+	## 0 when it walks, 1 when it runs as fast as it can.
+	var k: Dictionary = KINDS[kind]
+	return clampf((speed - k.walk * 1.3) / (k.run - k.walk * 1.3), 0.0, 1.0)
+
+static func stride(kind: String, speed: float) -> float:
+	return lerpf(STRIDE[kind][0], STRIDE[kind][1], runs(kind, speed))
+
+static func gait(kind: String, step: float, speed: float) -> Vector2:
+	## What the shader needs to know about the legs: see animals.gdshader. step counts in TAU for one round of all legs.
+	var at := fposmod(step / TAU, 1.0) * 0.999
+	if not kind in STRIDE:
+		return Vector2(at, 0.0)
+	var r := roundf(runs(kind, speed) * 15.0)
+	var reach := stride(kind, speed) * lerpf(0.62, 0.32, r / 15.0) / 2.0 * minf(speed / (KINDS[kind].walk * 0.5), 1.0)
+	return Vector2(at + r, minf(reach, STRIDE[kind][2] * 0.95))
 
 func circle(a: Dictionary, delta: float) -> void:
 	a.step += delta * 0.16
@@ -357,7 +388,8 @@ func live(a: Dictionary, k: Dictionary, people: Array, delta: float) -> void:
 			a.wait = 1.0
 		return
 	p += step
-	a.step += a.speed / k.run * k.step * delta * (1.0 if a.kind != "butterfly" else 0.0)
+	if a.kind in STRIDE:
+		a.step += TAU * a.speed * delta / (stride(a.kind, a.speed) * a.big)
 	a.pos = Vector3(p.x, map.height(p.x, p.y), p.y)
 
 func next_goal(a: Dictionary, k: Dictionary) -> void:

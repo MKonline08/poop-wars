@@ -7,7 +7,7 @@ const EXTRA := {"sticks": 1.0, "leather": 2.0, "trash": 3.0}  ## So many more AK
 const PIECES := 5.0
 const SELF := 0.5  ## Your own rocket hurts you half as much.
 const MEMORY := 10.0  ## Seconds in which the last one who hurt you still gets the knockout.
-const BARE := ["storm", "fall"]  ## Armor does not help against these.
+const BARE := ["admin", "storm", "fall", "fire"]  ## Armor does not help against these.
 
 static var game: Match  ## The match that is going on, if there is one.
 
@@ -27,6 +27,8 @@ static func owner_of(t: Node) -> Node:
 
 static func hit(target: Node, amount: float, who: Node = null, what := "") -> void:
 	## Hurts a player, a dummy or a fake copy. who may be nobody.
+	if Net.client:  # net: only the host decides that
+		return
 	if not is_instance_valid(target) or not target.has_method("soak") or amount <= 0.0:
 		return
 	if not is_instance_valid(who):

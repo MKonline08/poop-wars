@@ -98,6 +98,12 @@ func big_map(hud: Hud, c: Vector2, me: Player) -> void:
 		var p: Vector2 = spot.call(Vector2(h[0], h[1]))
 		paper.draw_rect(Rect2(p - Vector2(3.4, 3.4), Vector2(6.8, 6.8)), Hud.INK)
 		paper.draw_rect(Rect2(p - Vector2(2.4, 2.4), Vector2(4.8, 4.8)), Color("f3ead6"))
+	for b in flight.map.blocks:
+		var p: Vector2 = spot.call(Vector2(b[0], b[1]))
+		var box := PackedVector2Array()
+		for q in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+			box.append(p + (q * Vector2(b[2], b[3]) / see * R * 0.9).rotated(-b[4]))
+		paper.draw_colored_polygon(box, Color("f3ead6"))
 	# the line: thin where the plane has been, thick where it still goes
 	var long := flight.speed * Flight.CROSS
 	var done := clampf(flight.time / Flight.CROSS, 0.0, 1.0)

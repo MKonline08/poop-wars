@@ -14,6 +14,7 @@ var shot_mesh := MultiMeshInstance3D.new()
 var bit_mesh := MultiMeshInstance3D.new()
 var last_gun := ""  ## What the latest hit came from.
 var last_tier := "grey"
+var head := false  ## The hit that is told about now was on the head.
 
 func _ready() -> void:
 	var paint := StandardMaterial3D.new()
@@ -41,6 +42,8 @@ func _ready() -> void:
 func shoot(gun: String, from: Vector3, way: Vector3, who: CollisionObject3D, tier := "grey", spread := -1.0) -> void:
 	## spread is in degrees, without it the gun's own is used. Some guns shoot many streams at once.
 	var g := Guns.stats(gun, tier)
+	if Net.on:  # net
+		Net.game.shot(gun, from, way, who, tier, spread)
 	for i in g.get("pellets", 1):
 		stream(g, gun, from, way, who, tier, g.spread if spread < 0.0 else spread)
 	Sounds.shot(gun, from)
@@ -68,14 +71,17 @@ func splash(at: Vector3, out: Vector3, count: int, force: float, size := 0.07) -
 func _physics_process(delta: float) -> void:
 	var space := get_world_3d().direct_space_state
 	var keep := []
+	var bodies := Hitbox.people(get_tree()) if shots else ([] as Array[RID])
 	for s in shots:
 		s.life -= delta
 		s.vel.y -= PULL * delta * s.fall
 		var to: Vector3 = s.pos + s.vel * delta
 		var q := PhysicsRayQueryParameters3D.create(s.pos, to)
-		if is_instance_valid(s.from):
-			q.exclude = [s.from.get_rid()]
+		q.exclude = bodies + ([s.from.get_rid()] as Array[RID] if is_instance_valid(s.from) else [] as Array[RID])
 		var r := space.intersect_ray(q)
+		var man := Hitbox.trace(get_tree(), s.pos, r.position if r else to, s.from if is_instance_valid(s.from) else null, s.drop * 0.35)
+		if man:
+			r = {"position": man.position, "normal": man.normal, "collider": man.who, "part": man.part}
 		if damage and damage.animals and s.gun != "rocket" and damage.animals.wet(s.pos, r.position if r else to):
 			splash(to, Vector3.UP, 6, 2.6)
 			continue
@@ -96,7 +102,12 @@ func _physics_process(delta: float) -> void:
 func land(s: Dictionary, r: Dictionary) -> void:
 	var at: Vector3 = r.position if r else s.pos
 	var out: Vector3 = r.normal if r else Vector3.UP
-	var soak: float = s.soak
+	var part: String = r.get("part", "")
+	var soak: float = s.soak * Hitbox.MORE.get(part, 1.0) if s.gun != "rocket" else s.soak
+	if Net.on and s.gun == "rocket" and not Net.replay:  # net
+		if Net.client:
+			return
+		Net.tell(["boom", Net.id(s.from if is_instance_valid(s.from) else null), at, out, s.tier])
 	last_gun = s.gun
 	last_tier = s.tier
 	if s.gun != "rocket":
@@ -106,7 +117,9 @@ func land(s: Dictionary, r: Dictionary) -> void:
 		Sounds.at("wet" if r and r.collider.has_method("soak") else "splash", at)
 		if r and r.collider.has_method("soak"):
 			Fight.hit(r.collider, soak, s.from if is_instance_valid(s.from) else null, Items.key({"kind": s.gun, "tier": s.tier}))
+			head = part == "head"
 			hit.emit(r.collider, soak)
+			head = false
 		elif r and damage:
 			damage.shot(r, soak)
 		return

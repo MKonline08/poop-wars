@@ -19,11 +19,14 @@ const MODES := {
 	"practice": {"label": "Practice", "teams": 1, "size": 1, "text": "Just you and the straw dummies. The storm does not hurt."}}
 const GRACE := 2.0  ## Seconds nobody can hurt you after a comeback.
 const FIRE := 3.2  ## How close to a fire you have to be.
+const HOT := 1.7  ## Closer than this to the middle of a fire he burns.
+const BURN := 14.0  ## Health a second.
 const TICK := 0.25  ## Seconds between two bites of the storm.
 
 static var can_pause := true  ## Does the Esc menu stop the time? Turn this off once friends play along.
 static var brain: GDScript = Bot  ## Steers everybody who is not real. A node with `fighter` and `game`, child of his Player.
 
+var dice := RandomNumberGenerator.new()  ## Only for how the bots look.
 var main: Node3D
 var map: ArenaMap
 var storm: Storm
@@ -65,7 +68,7 @@ func plan(kind: String) -> Array:
 	## You play along from now on. Returns the others, for seat(), so they can be made one by one.
 	mode = kind
 	storm.again = mode == "practice"
-	add(main.player, 0, "You")
+	add(main.player, 0, Net.my_name())
 	if mode == "practice":
 		return []
 	var m: Dictionary = MODES[mode]
@@ -84,10 +87,11 @@ func seat(one: Dictionary) -> void:
 	var p := Player.new()
 	p.real = false
 	p.power = one.power
+	p.looks = one.get("looks", Looks.random(dice))
 	main.add_child(p)
 	p.water = main.water
 	p.global_position = one.at
-	p.pivot.rotation.y = atan2(p.position.x, p.position.z)
+	p.pivot.rotation.y = atan2(p.position.x - map.square_at.x, p.position.z - map.square_at.y)
 	p.facing = p.pivot.rotation.y + PI
 	p.reset_physics_interpolation()
 	var f := add(p, one.team, one.name)
@@ -125,7 +129,8 @@ func places(n: int) -> Array:
 	while list.size() < n:
 		var a: Vector3 = list[i % map.starts.size() - 1]
 		var b: Vector3 = list[i % map.starts.size()]
-		var mid := (a + b) / 2.0 * 1.06  # on the same circle, further out are the stalls
+		var here := Vector3(map.square_at.x, 0, map.square_at.y)
+		var mid := here + ((a + b) / 2.0 - here) * 1.06  # on the same circle, further out are the stalls
 		list.append(map.spot(Vector2(mid.x, mid.z)) + Vector3.UP * 0.2)
 		i += 1
 	return list
@@ -193,10 +198,12 @@ func go_out(f: Dictionary) -> void:
 	var at := ground(p.global_position)
 	f.at = at
 	var things := strip(p)
+	if Net.client:  # net: the host says what lies where
+		things = []
 	away(p, true)
 	p.moves.leave(vases(), at)
 	main.powers.burst(at + Vector3.UP, Color("6cc3ee"), 34, 4.0, 0.34, 0.8, 0.8)
-	if vases():
+	if vases() and not Net.client:  # net
 		main.powers.burst(at + Vector3.UP * 0.4, Color("c9a37c"), 18, 2.6, 0.5, 0.5, 1.1, 1.0)
 		var v: Dictionary = main.drop("vase", at, float(f.id))
 		v.model.scale = Vector3.ONE * 0.2
@@ -222,6 +229,10 @@ func strip(p: Player) -> Array:
 		if p.bag[i]:
 			all.append(p.bag[i].duplicate())
 			p.bag[i] = {}
+	for i in p.pack.size():
+		if p.pack[i]:
+			all.append(Pieces.loose(p.pack[i]))
+			p.pack[i] = {}
 	for slot in p.outfit:
 		if p.outfit[slot]:
 			all.append({"kind": Pieces.kind_of(p.outfit[slot], slot), "n": 1.0})
@@ -305,7 +316,7 @@ func spread(at: Vector3, n: int) -> Array:
 
 func count_teams() -> void:
 	## Gives a team that is gone its place. The last one standing wins.
-	if mode == "practice" or over:
+	if mode == "practice" or over or Net.client:  # net
 		return
 	var left := teams_left()
 	for f in fighters:
@@ -356,9 +367,13 @@ func can_return(f: Dictionary) -> bool:
 func can_take(g: Dictionary, p: Player) -> bool:
 	## Things on the floor that are of use to him: no worse armor, and only the vase of a friend who can still come back.
 	if g.kind == "vase":
-		var f := fighter(int(g.n))
-		return can_return(f) and friends(p, f.player)
-	return not Pieces.is_armor(g.kind) or Pieces.better(g.kind, p.outfit)
+		return can_return(fighter(int(g.n))) and his_team(g, p)
+	return p.real or not Pieces.is_armor(g.kind) or Pieces.better(g.kind, p.outfit)  # you choose yourself, bots only take better armor
+
+func his_team(g: Dictionary, p: Player) -> bool:
+	## A vase belongs to the team of the one inside. Nobody else may carry it, throw it or pull it away.
+	var f := fighter(int(g.n))
+	return f.is_empty() or friends(p, f.player)
 
 func vase_in(p: Player) -> int:
 	## The slot with a friend he can bring back, or -1.
@@ -374,6 +389,13 @@ func fire_by(pos: Vector3) -> Vector2:
 			return f
 	return Vector2.INF
 
+func burns(pos: Vector3) -> bool:
+	## He stands in a burning fire.
+	for f: Vector2 in map.fires:
+		if f.distance_to(Vector2(pos.x, pos.z)) < HOT and pos.y - map.height(f.x, f.y) < 1.0 and storm.burning(f):
+			return true
+	return false
+
 func nearest_fire(pos: Vector3) -> Vector2:
 	## The closest fire that still burns, or Vector2.INF.
 	var best := Vector2.INF
@@ -388,7 +410,11 @@ func throw_in(p: Player) -> bool:
 	var fire := fire_by(p.global_position)
 	if i < 0 or fire == Vector2.INF or p.tied():
 		return false
+	if Net.client and not Net.replay:  # net
+		Net.game.wants_fire()
+		return true
 	var f := fighter(int(p.bag[i].n))
+	Net.tell(["fire", Net.id(p), f.id])  # net
 	p.bag[i] = {}
 	p.equip()
 	p.pivot.rotation.y = atan2(p.global_position.x - fire.x, p.global_position.z - fire.y)
@@ -408,7 +434,8 @@ func throw_in(p: Player) -> bool:
 	t.tween_callback(func():
 		main.damage.burst("pot", AABB(to - Vector3(0.3, 0.1, 0.3), Vector3(0.6, 0.5, 0.6)), to, 10)
 		m.queue_free()
-		come_back(f, fire))
+		if not Net.client:  # net
+			come_back(f, fire))
 	return true
 
 func come_back(f: Dictionary, fire: Vector2) -> void:
@@ -426,7 +453,7 @@ func come_back(f: Dictionary, fire: Vector2) -> void:
 	p.reset_physics_interpolation()
 	p.knocked_out = false
 	p.health = 100.0
-	p.food = 100.0
+	p.calm_down()
 	p.thirst = 100.0
 	p.hurt_by = null
 	p.hurt_what = ""
@@ -486,4 +513,7 @@ func _physics_process(delta: float) -> void:
 				Fight.hit(p, 999.0, null, "fall")
 		elif mode != "practice" and storm.outside(p.global_position):
 			Fight.hit(p, storm.hurts() * bite, null, "storm")
+		if burns(p.global_position) and p.under == 0.0 and not p.flight:
+			Fight.hit(p, BURN * bite, null, "fire")
+			Sounds.at("sizzle", p.global_position + Vector3.UP * 0.4)
 	bite = 0.0

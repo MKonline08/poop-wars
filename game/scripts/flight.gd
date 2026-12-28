@@ -13,16 +13,22 @@ signal landed(p: Player)
 signal left  ## The plane is empty and has crossed the map: now it counts.
 signal done  ## Everybody is down and nothing is left in the air.
 
-const HIGH := 140.0  ## How high the plane flies.
-const FILM := 11.0  ## Seconds of cinematic before the first one can jump.
-const CROSS := 27.0  ## Seconds from the first moment you can jump until the plane is over the other edge.
+const HIGH := 210.0  ## How high the plane flies.
+const FILM := 28.5  ## Seconds of cinematic before the first one can jump.
+const BOARD := 7.0  ## So much of that they walk into the plane, while it still stands on the airfield.
+const INSIDE := 9.8  ## From here on you see the party in the plane, see party.gd.
+const READY := FILM - 3.4  ## They all get up and the ramp opens.
+const GROUND_RAMP := 0.203  ## The ramp down to the airfield.
+const STROLL := 1.35  ## How fast they walk in, as a part of the speed the walk was made for.
+const SITTING := 0.8  ## Seconds to sit down.
+const CROSS := 29.0  ## Seconds from the first moment you can jump until the plane is over the other edge.
 const CHUTE_AT := 35.0  ## Metres above the ground where the parachute opens by itself.
 const SAFE := 2.0  ## Seconds after landing in which nobody can hurt him.
 const EDGE := 11.0  ## They are steered back this far before the cliffs.
-const RUN_OUT := 0.7  ## Seconds from his seat out of the ramp.
+const RUN := 10.5  ## How fast they run out of the plane, in metres per second.
 const OPEN := 0.14  ## The ramp, in radians.
 const SHUT := -0.29
-const SEAT_Y := 0.80
+const SEAT_Y := 0.22  ## The bench is 0.80 high. Sitting, he is 0.60 higher than his feet.
 const CORDS := 3.4  ## From his shoulders up to the parachute.
 const SHOULDERS := 1.62
 const ROLL := 0.55  ## Seconds to get up after landing.
@@ -39,6 +45,9 @@ var lamp := OmniLight3D.new()
 var clouds: MeshInstance3D
 var camera := Camera3D.new()
 var film: Arrival
+var field: Airfield  ## Only while they get in.
+var feet := {}  ## Player: how far his left foot was ahead of the right one, for the sound of the steps.
+var party := Party.new()
 var hud: FlightHud
 var flyers := {}  ## Player: {state, seat, land_at, jump_at, goal, planned, since, run, dive, bank, chute, open, team}
 var time := -FILM  ## 0 is the first moment you can jump.
@@ -108,7 +117,7 @@ func cloud_bank() -> MeshInstance3D:
 	for i in 26:
 		var a := TAU * (i + some.randf_range(-0.35, 0.35)) / 26.0
 		var far := ArenaMap.RADIUS * some.randf_range(1.16, 1.9)
-		var at := Vector3(cos(a) * far, some.randf_range(62.0, 104.0), sin(a) * far)
+		var at := Vector3(cos(a) * far, some.randf_range(0.62, 0.84) * HIGH, sin(a) * far)
 		var turn := Basis(Vector3.UP, some.randf() * TAU)
 		var big := some.randf_range(7.0, 13.0)
 		for c in [[0, 0, 0, 1.0], [0.95, -0.12, 0.2, 0.75], [-1.0, -0.10, -0.15, 0.8], [0.3, 0.22, 0.45, 0.7], [-0.35, -0.05, -0.6, 0.65], [1.6, -0.22, -0.1, 0.42]]:
@@ -149,6 +158,8 @@ func _ready() -> void:
 	lamp.light_energy = 0.0
 	lamp.position = Vector3(0, 3.1, 1.4)
 	plane.add_child(lamp)
+	party.flight = self
+	plane.add_child(party)
 	clouds = cloud_bank()
 	clouds.visible = false
 	add_child(clouds)
@@ -176,6 +187,7 @@ func _exit_tree() -> void:
 		if is_instance_valid(main.sounds) and main.sounds.loops:
 			main.sounds.hum("plane", 0.0)
 			main.sounds.hum("air", 0.0)
+			main.sounds.hum("flap", 0.0)
 		if main.flight == self:
 			main.flight = null
 		if main.hud.air == hud:
@@ -250,6 +262,10 @@ func start() -> void:
 	## Everybody sits and the film begins.
 	if not flyers.has(main.player):
 		board(main.player, 0)
+	for p: Player in flyers:  # you sit at the ramp, where the film looks
+		if flyers[p].seat == 0:
+			flyers[p].seat = flyers[main.player].seat
+	flyers[main.player].seat = 0
 	make_plans()
 	flying = true
 	plane.visible = true
@@ -259,22 +275,32 @@ func start() -> void:
 		p.reset_physics_interpolation()
 	main.player.pivot.rotation = Vector3(-0.17, plane.rotation.y, 0)
 	main.hud.air = hud
+	if time < BOARD - FILM:
+		field = Airfield.new()
+		add_child(field)
+		field.transform = Transform3D(Basis(Vector3.UP, atan2(-way.x, -way.y)), Airfield.AT)
+		place(plane, 0.0)
+		for p: Player in flyers:
+			sit(p, flyers[p])
+			p.reset_physics_interpolation()
 	film = Arrival.new()
 	film.flight = self
 	add_child(film)
 	air()
 
 func film_over() -> void:
-	## Now you ride along behind the plane and can jump.
+	## Now you stand in the plane with the others and can run out.
 	if not film:
 		return
 	film.queue_free()
 	film = null
-	time = maxf(time, 0.0)
+	if not Net.on:  # net: everybody has the same plane
+		time = maxf(time, 0.0)
 	ramp_open = 1.0
 	green = 1.0
 	space_held = true
 	place(plane, 0.0)
+	main.player.pivot.rotation = Vector3(-0.08, plane.rotation.y + PI, 0)
 	camera.make_current()
 	follow()
 
@@ -282,7 +308,7 @@ func film_over() -> void:
 func along(t: float) -> float:
 	## Metres from the place where the ramp opens. It comes in faster and leaves faster.
 	if t < 0.0:
-		return speed * t - 0.36 * t * t
+		return speed * t - 0.10 * t * t
 	var late := maxf(t - CROSS - 1.0, 0.0)
 	return speed * t + 1.6 * late * late
 
@@ -291,7 +317,50 @@ func spot(t: float) -> Vector3:
 	var late := maxf(t - CROSS - 1.0, 0.0)
 	return Vector3(p.x, HIGH + 0.45 * late * late, p.y)
 
+func boards() -> bool:
+	return field != null and time < BOARD - FILM
+
+func take_off() -> void:
+	## Cut: from the airfield into the sky.
+	field.queue_free()
+	field = null
+	place(plane, 0.0)
+	clouds.visible = true
+	for p: Player in flyers:
+		sit(p, flyers[p])
+		p.reset_physics_interpolation()
+
+func stroll(p: Player, f: Dictionary) -> Array:
+	## Where he is while they walk in, as the plane sees it, which way he looks, and how far he sits already, 0 to 1.
+	## Two rows, the ones who sit in front go first.
+	var seat := seat_of(f.seat)
+	var side := signf(seat.x)
+	var from_z: float = 12.1 - 1.5 * (f.seat / 2) + 0.35 * (f.seat % 2)
+	var go := (time + FILM) * STROLL * Moves.WALKS
+	var z := maxf(from_z - go, seat.z)
+	var y := maxf(0.25 - sin(GROUND_RAMP) * maxf(z - 5.0, 0.0), Airfield.GROUND)
+	var down := clampf((go - (from_z - seat.z)) / (STROLL * Moves.WALKS) / SITTING, 0.0, 1.0)
+	var k := smoothstep(0.0, 1.0, down)
+	var at := Vector3(side * 0.52, y, z).lerp(seat, k)
+	return [at, Vector3.FORWARD.rotated(Vector3.UP, side * PI / 2.0 * k), down]
+
+func tread(p: Player) -> void:
+	## The sound of a step, at the moment his feet are furthest apart.
+	var turn := Basis(Vector3.UP, -p.facing)
+	var s := p.skeleton
+	var ahead: float = (turn * (s.global_transform.basis * (s.get_bone_global_pose(p.bone("foot_l")).origin - s.get_bone_global_pose(p.bone("foot_r")).origin))).z
+	var was: Array = feet.get(p, [ahead, 0.0])
+	var way_ := signf(ahead - was[0])
+	if way_ != 0.0 and was[1] != 0.0 and way_ != was[1] and absf(ahead) > 0.2:
+		Sounds.at("step_stone", p.global_position, 3.0 if p == main.player else -4.0)
+	feet[p] = [ahead, way_ if way_ != 0.0 else was[1]]
+
 func place(what: Node3D, delta: float) -> void:
+	if boards():
+		what.transform = field.transform
+		for i in 4:
+			props[i].rotate_z(delta * 9.0 * (1.0 if i < 2 else -1.0))
+		return
 	var late := clampf((time - CROSS - 1.0) / 4.0, 0.0, 1.0)
 	what.position = spot(time) + Vector3.UP * sin(time * 0.55) * 0.5
 	what.rotation = Vector3(0.16 * smoothstep(0.0, 1.0, late), atan2(-way.x, -way.y), sin(time * 0.42) * 0.018)
@@ -302,7 +371,7 @@ func fly(delta: float) -> void:
 	place(plane, delta)
 	var want := 1.0 if time > -3.3 and not gone else 0.0
 	ramp_open = move_toward(ramp_open, want, delta / 2.0)
-	ramp.rotation.x = lerpf(SHUT, OPEN, smoothstep(0.0, 1.0, ramp_open))
+	ramp.rotation.x = GROUND_RAMP if boards() else lerpf(SHUT, OPEN, smoothstep(0.0, 1.0, ramp_open))
 	green = move_toward(green, 1.0 if time > -0.9 else 0.0, delta * 1.6)
 	lamp.light_color = Color("ff4a30").lerp(Color("58e070"), green)
 	lamp.light_energy = 1.5 if plane.visible else 0.0
@@ -322,12 +391,16 @@ func hum() -> void:
 	var wind := 0.0
 	if f and not film:
 		wind = lerpf(0.35, 0.6, f.dive) if f.state == "fall" else 0.14 if f.state == "chute" else 0.0
-	main.sounds.hum("air", wind)
+	# the faster he falls, the higher and louder the wind
+	main.sounds.hum("air", wind, lerpf(0.92, 1.22, f.dive) if f and f.state == "fall" else 0.8)
+	main.sounds.hum("flap", 0.45 if f and not film and f.state == "chute" else 0.0)
 
 func _process(delta: float) -> void:
 	if not flying:
 		return
 	time += delta
+	if field and not boards():
+		take_off()
 	fly(delta)
 	if film and time >= 0.0:
 		film_over()
@@ -339,7 +412,7 @@ func _process(delta: float) -> void:
 	fall_down(delta)
 
 func follow(delta := 0.0) -> void:
-	## The camera behind the plane, and the way from there to the one behind you.
+	## The camera behind you in the plane, and the way from there to the one you have outside.
 	var me: Player = main.player
 	if film or not flyers.has(me) or me.camera.is_current() and blend < 0.0:
 		return
@@ -347,7 +420,9 @@ func follow(delta := 0.0) -> void:
 	var f: Dictionary = flyers[me]
 	if f.state == "seat":
 		var turn := Basis.from_euler(Vector3(clampf(me.pivot.rotation.x, -1.0, 0.35), me.pivot.rotation.y, 0))
-		camera.global_transform = Transform3D(turn, plane.position + Vector3.UP * 0.6 + turn * Vector3(0, 0.6, 29.0))
+		var eye := plane.to_local(me.global_position + Vector3.UP * 1.75 + turn * Vector3(0.40, 0.15, 2.3))
+		eye = Vector3(clampf(eye.x, -1.45, 1.45), clampf(eye.y, 0.7, 3.4), clampf(eye.z, -4.2, 10.0))  # never through a wall
+		camera.global_transform = Transform3D(turn, plane.to_global(eye))
 		blend_from = camera.global_transform
 		blend = 0.0
 		return
@@ -364,28 +439,37 @@ func air() -> void:
 	var eye := get_viewport().get_camera_3d()
 	if not eye:
 		return
-	var k := smoothstep(12.0, 105.0, eye.global_position.y)
+	var k := smoothstep(12.0, 105.0, eye.global_position.y) if not field else 0.0
 	weather.clear.begin = lerpf(clear.begin, 210.0, k)
 	weather.clear.end = lerpf(clear.end, 1250.0, k)
 	sun.directional_shadow_max_distance = lerpf([40.0, 40.0, 120.0, 170.0][Settings.v.shadows], 430.0, k)
 	(clouds.material_override as ShaderMaterial).set_shader_parameter("seen", smoothstep(28.0, 62.0, eye.global_position.y))
-	clouds.visible = eye.global_position.y > 28.0
+	clouds.visible = eye.global_position.y > 28.0 and not field
 
 # ------------------------------------------------------------------------ in the plane
 func seat_of(n: int) -> Vector3:
 	## Five on the right, the others on the left.
-	return Vector3(1.60 if n % 2 == 0 else -1.60, SEAT_Y, 3.6 - 1.9 * (n / 2))
+	return Vector3(1.32 if n % 2 == 0 else -1.32, SEAT_Y, 3.6 - 1.9 * (n / 2))
 
 func sit(p: Player, f: Dictionary, delta := 0.0) -> void:
 	var at := seat_of(f.seat)
 	var look := Vector3(-signf(at.x), 0, 0)
+	if boards():
+		var now := stroll(p, f)
+		at = now[0]
+		look = now[1]
+	elif party.stands(f):
+		var now := party.place_of(f, at)
+		at = now[0]
+		look = now[1]
 	if f.run >= 0.0:  # up, to the middle, and out over the ramp
-		f.run += delta / RUN_OUT
+		f.run += delta / clampf((10.9 - at.z) / RUN, 0.7, 1.6)
 		var t: float = f.run
 		var lip := Vector3(f.off.x * 0.06, 0.25 - sin(OPEN) * 5.9, 10.9)
-		var start_ := Vector3(at.x * 0.35, 0.25, maxf(at.z, 1.0))
-		var hinge := Vector3(at.x * 0.2, 0.25, 5.0)
-		at = start_.lerp(hinge, minf(t / 0.42, 1.0)) if t < 0.42 else hinge.lerp(lip, (t - 0.42) / 0.58)
+		var start_ := Vector3(at.x, 0.25, at.z)
+		var hinge := Vector3(clampf(at.x, -0.6, 0.6), 0.25, 5.0)
+		var part := clampf((5.0 - at.z) / (10.9 - at.z), 0.1, 0.7)
+		at = start_.lerp(hinge, t / part) if t < part else hinge.lerp(lip, (t - part) / (1.0 - part))
 		look = Vector3.BACK
 		if t >= 1.0:
 			out(p, f, plane.to_global(lip))
@@ -402,12 +486,17 @@ func jump(p: Player) -> void:
 	var f: Dictionary = flyers[p]
 	if f.state == "seat" and f.run < 0.0 and time >= 0.0 and flying:
 		f.run = 0.0
+		party.drop(p)
 
 func out(p: Player, f: Dictionary, at: Vector3) -> void:
 	p.global_position = at
 	p.velocity = Vector3(way.x, 0, way.y) * speed * 0.45 + plane.global_basis.x * randf_range(-1.5, 1.5) + Vector3.UP * 1.5
 	p.reset_physics_interpolation()
 	turn_to(f, "fall")
+	if p == main.player:
+		Sounds.ui("leap")
+	else:
+		Sounds.at("leap", at, -6.0)
 	jumped.emit(p)
 	if p == main.player:
 		var n := 0
@@ -428,9 +517,19 @@ func step(p: Player, delta: float) -> void:
 	p.clock += delta
 	if not flying:
 		return
+	if p.ghost:  # net
+		p.ghost.in_flight(self, f, delta)
+		return
 	match f.state:
 		"seat":
-			pose(p, delta, "ride" if f.run < 0.0 else "sprint", 1.0, Callable())
+			if boards() and stroll(p, f)[2] == 0.0:
+				pose(p, delta, "walk", STROLL, tread.bind(p))
+			elif party.on and f.run < 0.0 and not boards():
+				pose(p, delta, "idle" if party.stands(f) and (Party.SPOTS.has(f.seat) or party.up(f) > 0.45) else "ride", 1.0, party.act.bind(p, f))
+			else:
+				pose(p, delta, "ride" if f.run < 0.0 else "sprint", 1.0, Callable())
+				if boards() and p.moves.time < 0.1:
+					p.moves.length = SITTING * 0.8
 			if f.run < 0.0 and time >= 0.0:
 				if time >= CROSS + f.seat * 0.22:  # out with him
 					jump(p)
@@ -758,6 +857,9 @@ func skip() -> void:
 	## For the tests: no film, no plane, everybody stands on the ground now and the match has begun.
 	if not flying:
 		start()
+	if field:
+		field.queue_free()
+		field = null
 	film_over()
 	time = CROSS + 99.0
 	plane.visible = false

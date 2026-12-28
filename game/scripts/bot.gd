@@ -11,7 +11,7 @@ const CONE := 0.42  ## Cosine of half of what he sees in front of him.
 const FORGET := 9.0  ## Seconds he remembers where somebody was.
 const LEASH := 19.0  ## Friends stay this close together.
 ## The distance he likes to be at with each gun.
-const LIKES := {"pistol": 11.0, "revolver": 14.0, "uzi": 7.0, "smg": 12.0, "ak": 19.0, "shotgun": 6.0, "dmr": 32.0, "sniper": 38.0, "lmg": 17.0, "hose": 8.0, "bucket": 5.0, "rocket": 17.0}
+const LIKES := {"pistol": 11.0, "revolver": 14.0, "uzi": 7.0, "smg": 12.0, "ak": 19.0, "shotgun": 6.0, "dmr": 32.0, "sniper": 38.0, "heavy": 42.0, "lmg": 17.0, "hose": 8.0, "bucket": 5.0, "rocket": 17.0}
 
 static var spent := 0  ## Microseconds all bots took together, for the speed test.
 
@@ -112,7 +112,7 @@ func _ready() -> void:
 		main.flight.landed.connect(func(who: Player):
 			if who == p:
 				wake_up())
-		if not game.friends(p, main.player):  # your friends jump with you, everybody else has his own plan
+		if not game.friends(p, main.player) and not Net.guided(p):  # net  # your friends jump with you, everybody else has his own plan
 			main.flight.plan(p, choose_landing())
 
 func be(how_good: float, how_brave: float) -> void:
@@ -398,9 +398,10 @@ func water_left() -> float:
 func guns() -> int:
 	return p.bag.filter(func(b): return b.get("kind", "") in Guns.ALL).size()
 
-func food_slot() -> int:
+func food_slot(drug := false) -> int:
 	for i in p.bag.size():
-		if p.bag[i].get("kind", "") in Items.FOOD:
+		var kind: String = p.bag[i].get("kind", "")
+		if kind in Items.EAT and kind != "water" and Items.is_drug(kind) == drug:
 			return i
 	return -1
 
@@ -451,7 +452,7 @@ func weak_at() -> float:
 	return lerpf(48.0, 16.0, courage) + (18.0 if late() < 2 else 0.0)
 
 func plan_flee() -> bool:
-	## Weak, or nothing to shoot with: away, behind something, and eat.
+	## Weak, or nothing to shoot with: away, behind something, and heal.
 	var near := danger()
 	var bare := best_gun(near) < 0
 	if bare and foe and seen_now(foe) and not foe.gun() and clock - known[foe].hit > 3.0:
@@ -558,7 +559,7 @@ func plan_bring() -> bool:
 		var at: Vector3 = f.vase.pos
 		if not on_ground(at) or not safe_place(flat(at), 5.0) and storm.depth(at) > 9.0 or best_fire() == Vector2.INF or visited.get(at, 0.0) > clock:
 			continue
-		if game.team(fighter.team).any(func(o): return o != fighter and not o.out and not o.player.real and o.player.global_position.distance_to(at) < p.global_position.distance_to(at)):
+		if game.team(fighter.team).any(func(o): return o != fighter and not o.out and not o.player.human() and o.player.global_position.distance_to(at) < p.global_position.distance_to(at)):
 			continue  # somebody else is closer
 		if p.global_position.distance_to(at) < 1.5:
 			if not p.tied():
@@ -585,9 +586,13 @@ func best_fire() -> Vector2:
 func plan_needs() -> bool:
 	if p.eating > 0.0:
 		return false  # he can walk on while he eats
-	var hungry := p.food < 45.0 or p.health < 78.0
-	if hungry and food_slot() >= 0 and danger() > 14.0 and not p.tied():
-		p.select(food_slot())
+	var want := food_slot(true) if p.health < 70.0 and p.mend == 0.0 else food_slot() if p.stamina < 30.0 else -1
+	if want < 0 and guns() > 0 and water_left() < 0.3:  # a bottle saves him the way to a well
+		for i in p.bag.size():
+			if p.bag[i].get("kind", "") == "water":
+				want = i
+	if want >= 0 and danger() > 14.0 and not p.tied():
+		p.select(want)
 		p.fresh = true
 		busy_until = clock + Player.EATING + 0.3
 	var dry := p.thirst < 40.0 or guns() > 0 and water_left() < 0.35
@@ -649,10 +654,10 @@ func plan_help() -> bool:
 
 func lost() -> bool:
 	## His real friend is too far away to help.
-	if alone() or game.vase_in(p) >= 0 or p.thirst < 12.0 or p.health < 30.0 and p.food < 12.0:
+	if alone() or game.vase_in(p) >= 0 or p.thirst < 12.0:
 		return false
 	var l := leader()
-	return l != p and l.real and l.global_position.distance_to(p.global_position) > (20.0 if plan == "follow" else 28.0)
+	return l != p and l.human() and l.global_position.distance_to(p.global_position) > (20.0 if plan == "follow" else 28.0)
 
 func plan_follow() -> bool:
 	if alone():
@@ -663,7 +668,7 @@ func plan_follow() -> bool:
 	var far := l.global_position.distance_to(p.global_position)
 	if far < LEASH and not (plan == "follow" and far > 8.0):
 		# out of his way, and out of the doors
-		if l.real and p.velocity.length() < 1.0 and (far < 1.4 or far < 6.0 and in_door()):
+		if l.human() and p.velocity.length() < 1.0 and (far < 1.4 or far < 6.0 and in_door()):
 			follow_at = beside_leader(l)
 			go(follow_at, 1.0)
 			return true
@@ -671,7 +676,7 @@ func plan_follow() -> bool:
 	if follow_at == Vector3.INF or follow_at.distance_to(l.global_position) > 9.0:
 		follow_at = beside_leader(l)
 	run = far > 11.0
-	p.haste = 1.22 if l.real and far > 16.0 else 1.0
+	p.haste = 1.22 if l.human() and far > 16.0 else 1.0
 	go(follow_at, 1.5)
 	return true
 
@@ -692,7 +697,7 @@ func full_enough() -> float:
 	var armor := 0.0
 	for slot in p.outfit:
 		armor += 0.0 if p.outfit[slot] == "" else 1.0 if p.outfit[slot] == "sticks" else 1.4
-	return clampf(minf(guns(), 2.0) * 0.25 + armor * 0.09 + (0.12 if food_slot() >= 0 else 0.0), 0.0, 1.0)
+	return clampf(minf(guns(), 2.0) * 0.25 + armor * 0.09 + (0.12 if food_slot(true) >= 0 else 0.0), 0.0, 1.0)
 
 func plan_loot() -> bool:
 	if p.busy > 0.0:
@@ -774,8 +779,8 @@ func make_room() -> void:
 		return
 	if guns() >= 3:
 		p.select(Loot.worst_gun(p))
-	elif food_slot() >= 0:
-		p.select(food_slot())
+	elif food_slot() >= 0 or food_slot(true) >= 0:
+		p.select(maxi(food_slot(), food_slot(true)))
 
 func take(g: Dictionary) -> void:
 	if not g in main.lying or not wants(g):
@@ -826,7 +831,7 @@ func choose_loot() -> Dictionary:
 				continue
 			if not floor_ and s.open and far < 11.0 or taken(at, far) or not on_ground(at) or flat(at).distance_to(flat(mid)) > leash:
 				continue
-			if flat(at).length() < 20.0:
+			if flat(at).distance_to(game.map.square_at) < 20.0:
 				cost += pile
 			if not safe_place(flat(at), 14.0):
 				continue
@@ -1000,24 +1005,39 @@ func move(delta: float) -> void:
 		to = dance(delta)
 		fast = run
 	elif plan == "needs" and by_water() and (p.thirst < 92.0 or p.not_full()):
-		p.at_the_water(delta)
+		p.at_the_water(delta, main.water_spot(p.global_position))
 		wants_way = false
 		look_at = target.pos + Vector3.UP * 0.5 if target else look_at
 		look_until = clock + 0.3
 	else:
 		to = follow()
-	to = unstick(make_way(to), delta)
+	to = off_fire(unstick(make_way(to), delta))
 	way = way.lerp(to, 1.0 - exp(-9.0 * delta))
 	if to == Vector2.ZERO and way.length() < 0.35:
 		way = Vector2.ZERO
 	p.auto = way.normalized() * (2.0 if fast else 1.0) if way.length() > 0.25 else Vector2.ZERO
+
+func off_fire(to: Vector2) -> Vector2:
+	## Fires hurt: he goes round them, and out of one straight away.
+	var me := Vector2(p.global_position.x, p.global_position.z)
+	for f: Vector2 in game.map.fires:
+		var away := me - f
+		var far := away.length()
+		if far > 2.3 or not storm.burning(f):
+			continue
+		if far < Match.HOT + 0.1:
+			return away.normalized() if far > 0.05 else Vector2.RIGHT
+		if to.length() > 0.1 and to.dot(-away) > 0.0:
+			var round_ := away.orthogonal().normalized()
+			return (round_ * signf(round_.dot(to) + 0.001) + away.normalized() * (2.0 - far)).normalized() * to.length()
+	return to
 
 func make_way(to: Vector2) -> Vector2:
 	## Never in the way of the real player: when they touch he steps back, wherever there is room.
 	if alone():
 		return to
 	var l := leader()
-	if not l.real:
+	if not l.human():
 		return to
 	var off := here() - flat(l.global_position)
 	if off.length() < 1.15 and absf(l.global_position.y - p.global_position.y) < 1.5:
@@ -1146,6 +1166,14 @@ func turn(to: Vector2, quick: float, most: float, delta: float) -> void:
 	p.pivot.rotation.x += clampf((to.y - p.pivot.rotation.x) * part, -most * delta, most * delta)
 
 func look(delta: float) -> void:
+	if foe and best_gun() < 0 and not p.tied() and p.global_position.distance_to(foe.global_position) < 2.2:  # only his fists left
+		var free := p.bag.find({})
+		if free >= 0:
+			if p.slot != free:
+				p.select(free)
+			turn(angles(foe.global_position + Vector3.UP * 1.3), 12.0, 9.0, delta)
+			p.fresh = p.punch_wait == 0.0 and randf() < 0.12
+			return
 	if foe and known.has(foe) and p.gun() and clock - known[foe].seen < 1.6 and clock - known[foe].first > react * 0.5 and wants_fight():
 		aim(delta)
 		return
@@ -1220,10 +1248,15 @@ func aim(delta: float) -> void:
 # -------------------------------------------------------------------------- hands
 func hands(_delta: float) -> void:
 	## The right thing in his hands: food while he eats, a vase on the way to the fire, or his best gun.
-	if clock < next_gun or p.eating > 0.0 or clock < busy_until and p.thing() in Items.FOOD:
+	if clock < next_gun or p.eating > 0.0 or clock < busy_until and p.thing() in Items.EAT:
 		return
 	next_gun = clock + 0.35
 	if p.tied():
+		return
+	if p.reloading > 0.0:
+		return
+	if p.gun() and Guns.loaded(p.bag[p.slot]) < Guns.CLIP[p.gun()] * 0.6 and p.can_reload() and (not foe or not known.has(foe) or clock - known[foe].seen > 1.6):
+		p.reload()  # nobody in sight
 		return
 	var fights: bool = foe and known.has(foe) and clock - known[foe].seen < 3.0
 	if not fights and p.thing() == "vase":

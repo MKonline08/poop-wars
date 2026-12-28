@@ -47,13 +47,13 @@ func label(home: int) -> String:
 	if home < 0:
 		return "outdoors"
 	if home < map.houses.size():
-		return ["house", "stairs house", "hut"][map.houses[home][2]]
+		return ["house", "stairs house", "hut", "mud hut", "shack", "long house"][map.houses[home][2]]
 	return map.sites[home - map.houses.size()][2]
 
 func local(home: int, p: Vector3) -> String:
 	## Where it is, seen from the building.
 	if home < 0:
-		return str(p.snapped(Vector3.ONE * 0.01))
+		return str(p.snapped(Vector3.ONE * 0.01)) + " town " + str((map.turned(map.spot(map.town_at), map.town_turn).affine_inverse() * p).snapped(Vector3.ONE * 0.01))
 	var h: Array = map.houses[home] if home < map.houses.size() else map.sites[home - map.houses.size()]
 	var base := map.turned(map.spot(Vector2(h[0], h[1])), atan2(-h[0], -h[1]) if h.size() < 4 else h[3])
 	return "#%d %s" % [home, (base.affine_inverse() * p).snapped(Vector3.ONE * 0.01)]
@@ -198,7 +198,7 @@ func ground_in_floors() -> int:
 				var p: Vector3 = a + (v[i + 1] - a) * u + (v[i + 2] - a) * w
 				n += 1
 				if map.height(p.x, p.z) > p.y - 0.01 and in_home(p):
-					say("ground above a floor", "%s by %.2f" % [p.snapped(Vector3.ONE * 0.01), map.height(p.x, p.z) - p.y])
+					say("ground above a floor", "%s by %.2f" % [local(-1, p), map.height(p.x, p.z) - p.y])
 	return n
 
 func in_home(p: Vector3) -> bool:

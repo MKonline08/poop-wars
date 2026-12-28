@@ -5,36 +5,59 @@ extends Node3D
 ## closed in by cliffs. Everything is built here from simple shapes with 64 pixel textures, also inside the editor.
 ## No single model may have more than 300 triangles (see counts).
 
-const RADIUS := 155.0  ## Players can go no further than this.
+const RADIUS := 205.0  ## Players can go no further than this.
 const STALLS := [[-13.2, -3.0, 1.3], [12.8, 4.5, -1.9], [-3.5, 13.6, 3.0]]  ## x, z and which way each one faces
 ## What a wall looks like from the inside.
-const INNER := {"plaster": "plaster", "clay": "clay", "coral": "plaster", "lime": "lime", "cement": "cement"}
+const INNER := {"brick": "plaster", "stone": "cement", "plaster": "plaster", "clay": "clay", "coral": "plaster", "lime": "lime", "cement": "cement", "tin": "tin", "wood": "wood"}
 const CELL := 5.6
-const HALF := 31  ## Ground cells from the middle to the edge.
+const HALF := 40  ## Ground cells from the middle to the edge.
 ## The first map, made by hand. World 0 is always this one: the tests know their way round it.
 const FIRST := {
-	"oasis": Vector2(56, -50), "pond": 12.0, "forest": 34.0, "hills": 7.0, "river": [PI, 76.0, 12.0, 0.035, 0.0],
+	"town": Vector2(74, 102), "oasis": Vector2(56, -50), "pond": 12.0, "forest": 34.0, "hills": 7.0, "river": [PI, 76.0, 12.0, 0.035, 0.0],
 	"houses": [
 		[-20, -19, 1], [24, 15, 0], [-25, 15, 2], [4, -30, 2], [4, 31, 1],
 		[62, 6, 1], [50, 42, 2], [16, 64, 0], [-22, 60, 2], [-44, 36, 1], [-52, -6, 0], [-46, -44, 2], [-10, -64, 1],
-		[104, -2, 0], [102, 38, 1], [82, 76, 2], [46, 104, 1], [4, 108, 0], [-38, 102, 1], [-104, 60, 2], [-110, 16, 0],
+		[104, -2, 0], [102, 38, 1], [4, 108, 0], [-38, 102, 1], [-104, 60, 2], [-110, 16, 0],
 		[-108, -30, 1], [-56, -84, 1], [-20, -108, 2], [22, -104, 0], [60, -98, 1], [103, -46, 2],
-		[5, -139, 0], [120, 72, 1], [-139, -8, 2], [28, 137, 1], [46, -132, 2], [83, 112, 0], [-46, -131, 0], [54, 77, 1]],
+		[5, -139, 0], [136, 62, 1], [-139, -8, 2], [14, 141, 1], [46, -132, 2], [-46, -131, 0],
+		[166, 48, 3], [-168, 30, 4], [-62, 158, 5], [150, -82, 3], [-150, -72, 5], [12, -168, 4], [-128, -112, 4]],
 	"sites": [[-53, 67, "water_tower"], [-108, -82, "fort"], [106, -90, "market"], [138, 20, "school"], [-94, 98, "coral_house"], [137, -25, "fuel_stop"], [-22, 136, "coral_house"]],
-	"wells": [Vector2(-9, 9), Vector2(76, 26), Vector2(-30, -64), Vector2(-30, 82), Vector2(-92, -4), Vector2(28, 86), Vector2(-132, 36), Vector2(76, -124)],
-	"fires": [Vector2(14, -14), Vector2(-24, 40), Vector2(36, 60), Vector2(-88, 40), Vector2(-36, -98), Vector2(88, -20), Vector2(100, 97), Vector2(-76, -116)]}
+	"wells": [Vector2(-9, 9), Vector2(76, 26), Vector2(-30, -64), Vector2(-30, 82), Vector2(-92, -4), Vector2(22, 82), Vector2(-132, 36), Vector2(76, -124)],
+	"fires": [Vector2(14, -14), Vector2(-24, 40), Vector2(36, 60), Vector2(-88, 40), Vector2(-36, -98), Vector2(88, -20), Vector2(-76, -116)]}
 ## The bigger buildings from Blender: the first three can be seen from far away and help people find their way.
 const LANDMARKS := ["coral_house", "water_tower", "fort"]
 const OTHERS := ["market", "school", "fuel_stop", "coral_house"]
 
+## Every map lies in one of these lands. That changes the ground, the plants, the hills, which houses people build and how close together, and the light (see look.gd).
+## soil, stone and leaf are tints. wild: how much grass grows outside the oasis. kinds: which houses, see house(). walls: skin and painted foot of the stone ones.
+const LANDS := {
+	"dunes": {"soil": "ffffff", "earth": "ffffff", "stone": "ffffff", "leaf": "ffffff", "wild": -9.0, "hills": [5.5, 8.5], "close": 0.2,
+		"kinds": [1, 2, 0, 5, 2, 1, 4, 3], "walls": [["plaster", "plaster_low"], ["clay", "clay_low"], ["plaster", "plaster_low2"]],
+		"plants": {"acacia": 60, "bush": 70, "rock": 85, "grass": 90, "palm": 20}},
+	"savanna": {"soil": "f8cdae", "earth": "f0d6c4", "stone": "f0c4ac", "leaf": "fff0b4", "wild": -0.6, "hills": [3.5, 5.5], "close": 0.75,
+		"kinds": [3, 3, 2, 5, 3, 1, 2, 3], "walls": [["clay", "clay_low"], ["clay", "clay_low"], ["plaster", "clay_low"]],
+		"plants": {"acacia": 125, "bush": 110, "rock": 45, "grass": 260, "palm": 4}},
+	"coast": {"soil": "fff6e4", "earth": "e2d8c6", "stone": "e6e4dc", "leaf": "dfeedd", "wild": -2.2, "hills": [2.5, 4.0], "close": 0.55,
+		"kinds": [0, 5, 4, 1, 4, 0, 5, 1], "walls": [["lime", "lime"], ["coral", "coral"], ["plaster", "plaster_low2"]],
+		"plants": {"acacia": 14, "bush": 60, "rock": 50, "grass": 130, "palm": 95}},
+	"rains": {"soil": "c9b58e", "earth": "c4ae98", "stone": "b7a48c", "leaf": "cfe8b0", "wild": 1.5, "hills": [6.0, 9.0], "close": 0.35,
+		"kinds": [3, 2, 1, 3, 0, 5, 2, 4], "walls": [["clay", "clay_low"], ["plaster", "plaster_low"], ["cement", "cement_low"]],
+		"plants": {"acacia": 110, "bush": 190, "rock": 50, "grass": 340, "palm": 40}},
+	"highlands": {"soil": "b9a896", "earth": "b8aca4", "stone": "93877f", "leaf": "c9c8a8", "wild": -1.6, "hills": [10.0, 13.5], "close": 0.1,
+		"kinds": [1, 0, 4, 5, 1, 0, 3, 1], "walls": [["cement", "cement_low"], ["clay", "clay_low"], ["plaster", "plaster_low"]],
+		"plants": {"acacia": 40, "bush": 80, "rock": 210, "grass": 120, "palm": 4}}}
+
+var land_kind := "dunes"
+
 ## The number the whole map grows from. The same number always gives the same map.
 var world := -1
+var square_at := Vector2.ZERO  ## The place with the supply pile. Every world has it somewhere else, only the first map in the middle.
 var oasis_at := Vector2.ZERO
 var pond := 12.0
 var forest := 34.0
 var hills := 7.0
 var bed_line := []  ## The riverbed: direction, distance from the square, how far it winds, how often, and where it starts
-var houses := []  ## x, z, kind (0 stone house, 1 stone house with roof stairs, 2 dome hut)
+var houses := []  ## x, z, kind (0 stone house, 1 stone house with roof stairs, 2 dome hut, 3 round mud hut, 4 tin shack, 5 long house with a porch)
 var sites := []  ## The bigger buildings: x, z, kind, which way the front looks, half its size. See buildings.gd
 var wells := []
 var fires := []
@@ -61,6 +84,15 @@ var climbs := []  ## {foot, top}: every flight of stairs. Longer ways up are a c
 var prints := []  ## What stands in the way at ground level: [middle, direction, half length, half width], see blocked
 var stuff := []  ## Every piece of furniture and decoration of a house, for the test that looks for clipping
 var panes := []  ## Shapes in every window and door, only for the camera
+var town_at := Vector2.INF
+var town_turn := 0.0
+var town_level := 0.0
+var paved := []  ## Asphalt roads: [from, to]
+var blocks := []  ## The buildings of the town, for the small maps: x, z, half width, half depth, turn
+var plots := []  ## The same for every square house
+var towers := []  ## Every building that can come down: {wall: [square metres per floor], lost: [...]}
+var tower := []  ## [which building, which floor] everything belongs to right now
+var windows := ""  ## "sill" for windows without shutters
 var home := -1  ## The house that is being built: houses first, then sites
 var total := 0
 var counts := {}  ## Most triangles of each kind of model
@@ -80,11 +112,19 @@ func build() -> void:
 	deco.seed = rng.seed + 14
 	noise.seed = 4 if world == 0 else rng.randi() % 100000
 	noise.frequency = 0.014
+	land_kind = "dunes" if world == 0 else pick_land(world)
+	for a in OS.get_cmdline_user_args():  # "land=coast" to look at one kind
+		if a.begins_with("land="):
+			land_kind = a.substr(5)
+	var its: Dictionary = LANDS[land_kind]
+	cliff.wash = Color(its.stone)
+	small.wash = Color(its.leaf)
+	plants.wash = Color(its.leaf).lerp(Color.WHITE, 0.4)
 	if world == 0:
 		use(FIRST)
 	else:
 		plan_world()
-	pads = [[Vector2.ZERO, 17.0, 0.0]]
+	pads = [[square_at, 17.0, 0.0]]
 	for h in houses:
 		var p := Vector2(h[0], h[1])
 		pads.append([p, 11.4, level(p, 0.55)])
@@ -98,13 +138,18 @@ func build() -> void:
 				wide = maxf(wide, Vector2(d[0][0], d[0][2]).length() + 4.8)
 			pads.append([p, wide, level(p, 0.55)])
 		taken.append([p, s[4]])
+	town_level = level(town_at, 0.55)
+	town_turn = facing(town_at)
+	pads.append([town_at, Town.ROUND + 2.0, town_level])
 	flat = pads.size() - 1
+	taken.append([town_at, Town.ROUND])
 	for p in wells + fires:
 		pads.append([p, 6.5, level(p, 0.8)])
 		taken.append([p, 3.5])
-	taken.append([Vector2.ZERO, 16.0])
+	taken.append([square_at, 16.0])
 	ground()
 	cliffs()
+	beyond()
 	square()
 	for i in houses.size():
 		home = i
@@ -113,6 +158,7 @@ func build() -> void:
 		home = houses.size() + i
 		site(sites[i])
 	home = -1
+	Town.new(self).build()
 	for p in wells:
 		well(p)
 	for p in fires:
@@ -153,6 +199,8 @@ func begin(kind: String, at: Vector3, more := {}) -> void:
 	## Every shape until finish() belongs to one thing that can break.
 	var b := {"kind": kind, "at": at, "up": inner.back()[0] if inner else -1, "hp": 24.0, "gone": false, "from": [things, plants, inside, small].map(func(k): return k.verts.size())}
 	b.merge(more)
+	if tower:
+		b.tower = tower
 	inner.append([breaks.size()])
 	breaks.append(b)
 	owned()
@@ -246,13 +294,17 @@ func cut(id: int, from: Vector3) -> Array:
 	var reach := sqrt(maxf(1.0 - pow(here.z / 1.9, 2.0), 0.0))
 	if not b.has("out_"):
 		b.out_ = {}
+	var told: Variant = Net.cells.get(id) if Net.client else null  # net: the stones the host took out
 	var hole := AABB()
 	var count := 0
 	for x in nx:
 		for y in ny:
 			var mid := Vector2(b.x0 + (x + 0.5) * step.x, b.y0 + (y + 0.5) * step.y)
 			var far := ((mid - Vector2(here.x, here.y)) / Vector2(1.35, 1.5)).length()
-			if b.out_.has(Vector2i(x, y)) or far > reach * randf_range(0.82, 1.12) or mid.y > b.get("beam", 2.9):  # the beam under the roof stays
+			if told != null:  # net
+				if b.out_.has(Vector2i(x, y)) or not Vector2i(x, y) in told:
+					continue
+			elif b.out_.has(Vector2i(x, y)) or far > reach * randf_range(0.82, 1.12) or mid.y > b.get("beam", 2.9):  # the beam under the roof stays
 				continue
 			b.out_[Vector2i(x, y)] = true
 			var world: AABB = b.wall_at * AABB(Vector3(mid.x - step.x / 2, mid.y - step.y / 2, -0.25), Vector3(step.x, step.y, 0.5))
@@ -281,6 +333,7 @@ func cut(id: int, from: Vector3) -> Array:
 	b.gone = b.out_.size() == nx * ny
 	if not b.gone:
 		var kit := Kit.new()
+		kit.wash = b.get("wash", Color.WHITE)
 		for y in ny:
 			var x := 0
 			while x < nx:
@@ -322,15 +375,41 @@ func count(kind: String, before: int) -> void:
 	counts[kind] = maxi(counts.get(kind, 0), made() - before)
 
 # ------------------------------------------------------------- the world plan
+static func pick_land(number: int) -> String:
+	## Shuffled so two maps in a row, or two random ones, seldom look the same.
+	return LANDS.keys()[hash(number * 7 + 3) % LANDS.size()]
+
+static var last_land := ""
+
 static func pick_world() -> int:
 	## A new world every match. "world=123" after -- on the command line picks one, tests use the first map.
+	if Net.world() >= 0:  # net
+		return Net.world()
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("world="):
 			return int(a.substr(6))
-	return 0 if Engine.is_editor_hint() or OS.get_cmdline_user_args() else randi_range(1, 99999)
+	if Engine.is_editor_hint() or OS.get_cmdline_user_args():
+		return 0
+	var number := randi_range(1, 99999)
+	while pick_land(number) == last_land:  # never the same land twice in a row
+		number = randi_range(1, 99999)
+	last_land = pick_land(number)
+	return number
+
+func facing(p: Vector2) -> float:
+	## Turned to look at the square from here.
+	return atan2(square_at.x - p.x, square_at.y - p.y)
+
+func rim(p: Vector2) -> Vector2:
+	## From the square through this place on to the edge of the map.
+	var way := (p - square_at).normalized()
+	var along := square_at.dot(way)
+	return square_at + way * (sqrt(along * along - square_at.length_squared() + (RADIUS + 6.0) * (RADIUS + 6.0)) - along)
 
 func use(plan: Dictionary) -> void:
+	square_at = Vector2.ZERO
 	oasis_at = plan.oasis
+	town_at = plan.town
 	pond = plan.pond
 	forest = plan.forest
 	hills = plan.hills
@@ -346,19 +425,28 @@ func use(plan: Dictionary) -> void:
 
 func plan_world() -> void:
 	## Rolls the big things first, then fits the houses, wells and fires round them. Tries again if it gets too full.
-	for go in 40:
+	for go in 80:
 		pond = rng.randf_range(10.0, 14.0)
 		forest = pond + rng.randf_range(18.0, 24.0)
-		hills = rng.randf_range(5.5, 8.5)
-		bed_line = [rng.randf() * TAU, rng.randf_range(66.0, 108.0), rng.randf_range(7.0, 14.0), rng.randf_range(0.028, 0.040), rng.randf() * TAU]
-		oasis_at = Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(forest + 24.0, RADIUS - forest - 8.0)
-		if river(oasis_at) < forest + 14.0:
+		hills = rng.randf_range(LANDS[land_kind].hills[0], LANDS[land_kind].hills[1])
+		bed_line = [rng.randf() * TAU, rng.randf_range(70.0, 142.0), rng.randf_range(7.0, 14.0), rng.randf_range(0.028, 0.040), rng.randf() * TAU]
+		square_at = Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(35.0, 118.0)
+		oasis_at = Vector2.from_angle(rng.randf() * TAU) * sqrt(rng.randf()) * (RADIUS - forest - 8.0)
+		if river(square_at) < 34.0 or oasis_at.distance_to(square_at) < forest + 24.0 or river(oasis_at) < forest + 14.0:
 			continue
 		houses = []
 		sites = []
+		town_at = Vector2.INF
+		for k in 160:
+			var p := Vector2.from_angle(rng.randf() * TAU) * sqrt(rng.randf()) * (RADIUS - Town.ROUND - 8.0)
+			if p.distance_to(square_at) > 76.0 and river(p) > Town.ROUND + 13.0 and p.distance_to(oasis_at) > forest + Town.ROUND + 6.0:
+				town_at = p
+				break
+		if town_at == Vector2.INF:
+			continue
 		for kind in LANDMARKS:
 			var r := size_of(kind)
-			var p := roomiest(60.0, 106.0, sites, func(q): return space(q, r) > 24.0 and home_fits(q, r))
+			var p := roomiest(0.0, 152.0, sites, func(q): return q.distance_to(square_at) > 62.0 and space(q, r) > 24.0 and home_fits(q, r))
 			if p != Vector2.INF:
 				add_site(p, kind)
 		if sites.size() < LANDMARKS.size():
@@ -367,41 +455,41 @@ func plan_world() -> void:
 		var turn := rng.randf() * TAU
 		for i in 5:
 			for k in 30:
-				var p := Vector2.from_angle(turn + TAU * i / 5.0 + rng.randf_range(-0.25, 0.25)) * rng.randf_range(27.0, 32.0)
-				if p.distance_to(FIRST.fires[0]) > 12.0 and far_from(p, houses, 24.0) and space(p, 7.5) > 9.0 and home_fits(p):
+				var p := square_at + Vector2.from_angle(turn + TAU * i / 5.0 + rng.randf_range(-0.25, 0.25)) * rng.randf_range(27.0, 32.0)
+				if p.distance_to(square_at + FIRST.fires[0]) > 12.0 and far_from(p, houses, 24.0) and space(p, 7.5) > 9.0 and home_fits(p):
 					houses.append([p.x, p.y, 0])
 					break
 		for kind in OTHERS:
 			var r := size_of(kind)
-			var p := roomiest(44.0 + r, RADIUS - 7.0 - r, sites, func(q): return space(q, r) > 9.0 and home_fits(q, r))
+			var p := roomiest(0.0, RADIUS - 7.0 - r, sites, func(q): return q.distance_to(square_at) > 44.0 + r and space(q, r) > 9.0 and home_fits(q, r))
 			if p != Vector2.INF:
 				add_site(p, kind)
 		if sites.size() < LANDMARKS.size() + OTHERS.size() - 1:
 			continue
-		while houses.size() < 36:
-			var p := roomiest(46.0, RADIUS - 17.5, houses, func(q): return space(q, 7.5) > 10.5 and home_fits(q))
+		while houses.size() < 47:
+			var p := roomiest(0.0, RADIUS - 17.5, houses, func(q): return q.distance_to(square_at) > 46.0 and space(q, 7.5) > 10.5 and home_fits(q), rng.randf() < LANDS[land_kind].close)
 			if p == Vector2.INF:
 				break
 			houses.append([p.x, p.y, 0])
-		if houses.size() < 30:
+		if houses.size() < 35:
 			continue
 		beach()
 		# always about the same mix, in a new order
 		var kinds := []
 		for i in houses.size():
-			kinds.append([1, 2, 1, 0, 2, 1, 0][i % 7])
+			kinds.append(LANDS[land_kind].kinds[i % 8])
 		for i in houses.size():
 			var k := rng.randi_range(i, kinds.size() - 1)
 			houses[i][2] = kinds[k]
 			kinds[k] = kinds[i]
 		plan_roads()
 		# the first ones belong to the square and stay
-		wells = [FIRST.wells[0]]
-		fires = [FIRST.fires[0]]
-		for i in 7:
+		wells = [square_at + FIRST.wells[0]]
+		fires = [square_at + FIRST.fires[0]]
+		for i in 9:
 			for list in [wells, fires]:
 				var other: Array = fires if is_same(list, wells) else wells
-				var p := roomiest(40.0, RADIUS - 17.0, list, func(q): return space(q, 3.5) > 7.5 and far_from(q, other, 16.0) and far_from(q, list, 34.0) and dry_spot(q))
+				var p := roomiest(0.0, RADIUS - 17.0, list, func(q): return q.distance_to(square_at) > 40.0 and space(q, 3.5) > 7.5 and far_from(q, other, 16.0) and far_from(q, list, 34.0) and dry_spot(q) and q.distance_to(town_at) > Town.ROUND + 8.0)
 				if p != Vector2.INF:
 					list.append(p)
 		if wells.size() >= 6 and fires.size() >= 6:
@@ -419,11 +507,11 @@ func size_of(kind: String) -> float:
 	return Buildings.fetch()[kind].info.half
 
 func add_site(p: Vector2, kind: String) -> void:
-	sites.append([p.x, p.y, kind, atan2(-p.x, -p.y), size_of(kind)])  # the front looks at the square
+	sites.append([p.x, p.y, kind, facing(p), size_of(kind)])  # the front looks at the square
 
 func space(p: Vector2, r: float) -> float:
 	## Free metres between this round spot and the nearest house or bigger building.
-	var free := 99.0
+	var free := 99.0 if town_at == Vector2.INF else p.distance_to(town_at) - Town.ROUND - 5.0 - r
 	for h in houses:
 		free = minf(free, p.distance_to(Vector2(h[0], h[1])) - 7.5 - r)
 	for s in sites:
@@ -432,7 +520,7 @@ func space(p: Vector2, r: float) -> float:
 
 func beach() -> void:
 	## The fishing boat stands beside the pond, its gangplank on the dry side. On the side away from the square, so you have to look for it.
-	var a := oasis_at.angle() + 0.9
+	var a := (oasis_at - square_at).angle() + 0.9
 	var p := oasis_at + Vector2.from_angle(a) * (pond + 5.2)
 	sites.append([p.x, p.y, "boat", -a, size_of("boat")])
 
@@ -442,8 +530,9 @@ func far_from(p: Vector2, list: Array, far: float) -> bool:
 			return false
 	return true
 
-func roomiest(near: float, far: float, list: Array, fits: Callable) -> Vector2:
+func roomiest(near: float, far: float, list: Array, fits: Callable, together := false) -> Vector2:
 	## Of a few random places that fit, the one furthest from its own kind. That spreads things evenly.
+	## together: the closest one instead. That makes little villages with empty land in between.
 	var best := Vector2.INF
 	var most := -1.0
 	var found := 0
@@ -454,7 +543,7 @@ func roomiest(near: float, far: float, list: Array, fits: Callable) -> Vector2:
 		var room := 999.0
 		for other in list:
 			room = minf(room, p.distance_to(other if other is Vector2 else Vector2(other[0], other[1])))
-		if room > most:
+		if best == Vector2.INF or (room < most if together else room > most):
 			most = room
 			best = p
 		found += 1
@@ -468,7 +557,7 @@ func bumps(p: Vector2) -> float:
 
 func level(p: Vector2, part: float) -> float:
 	## Flat spots near the square share its height, so nothing there floats.
-	return 0.0 if p.length() < 34.0 else bumps(p) * part
+	return 0.0 if p.distance_to(square_at) < 34.0 else bumps(p) * part
 
 func river(p: Vector2) -> float:
 	## Distance to the middle of the dry riverbed.
@@ -476,17 +565,75 @@ func river(p: Vector2) -> float:
 	return absf(q.x - bed_line[1] - sin(q.y * bed_line[3] + bed_line[4]) * bed_line[2])
 
 func plan_roads() -> void:
-	## Every house gets a dirt road to the nearest house that is closer to the square.
+	## Every house gets a dirt road to the nearest house that is closer to the square. Three asphalt roads cross the map.
 	roads = []
+	paved = []
+	town_turn = facing(town_at)
+	var gates := []
+	for k in 4:
+		gates.append(town_at + Vector2(sin(town_turn + k * PI / 2), cos(town_turn + k * PI / 2)) * (Town.HALF + 4.0))
+	highway(square_at.move_toward(town_at, 13.0), gates[0])
+	highway(gates[2], rim(gates[2]))
+	var other := Vector2.INF
+	var best := -INF
+	for k in 24:  # and one to the other end of the map
+		var p := rim(square_at + Vector2.from_angle((town_at - square_at).angle() + PI + (k - 11.5) * 0.11))
+		var clear := roomy(PackedVector2Array([0.2, 0.4, 0.6, 0.8, 1.0].map(func(t): return square_at.lerp(p, t))))
+		if clear > best:
+			best = clear
+			other = p
+	highway(square_at.move_toward(other, 13.0), other)
+	for r in paved:
+		roads.append(r)
 	var all: Array = houses + sites.filter(func(s): return s[2] != "boat")
 	for h in all:
 		var a := Vector2(h[0], h[1])
-		var to := a.normalized() * 12.0
-		for other in all:
-			var b := Vector2(other[0], other[1])
-			if b.length() < a.length() - 12.0 and a.distance_to(b) < a.distance_to(to) and Geometry2D.get_closest_point_to_segment(oasis_at, a, b).distance_to(oasis_at) > forest * 0.7:
+		var to := square_at.move_toward(a, 12.0)
+		var goals: Array = all.map(func(o): return Vector2(o[0], o[1])) + gates
+		for r in paved:
+			goals.append(r[1])
+		for b: Vector2 in goals:
+			if b.distance_to(square_at) < a.distance_to(square_at) - 9.0 and a.distance_to(b) < a.distance_to(to) and misses(a, b):
 				to = b
+		if not misses(a, to):  # round the town
+			for g: Vector2 in gates:
+				if misses(a, g) and (not misses(a, to) or a.distance_to(g) < a.distance_to(to)):
+					to = g
 		roads.append([a, to])
+
+func misses(a: Vector2, b: Vector2) -> bool:
+	## A road from a to b goes round the oasis and the town.
+	return Geometry2D.get_closest_point_to_segment(oasis_at, a, b).distance_to(oasis_at) > forest * 0.7 and Geometry2D.get_closest_point_to_segment(town_at, a, b).distance_to(town_at) > Town.HALF + 1.0
+
+func roomy(line: PackedVector2Array) -> float:
+	## How far this line stays from everything that is built, at most 9 m counts.
+	var least := 9.0
+	for p in line:
+		least = minf(least, space(p, 0.0) if p.distance_to(town_at) > Town.ROUND + 7.0 else 9.0)
+		least = minf(least, p.distance_to(oasis_at) - forest * 0.9)
+	return least
+
+func highway(a: Vector2, b: Vector2) -> void:
+	## The bend that stays furthest from the houses.
+	var best := PackedVector2Array()
+	var most := -INF
+	var long := a.distance_to(b)
+	for k in 160:
+		var side_ := (b - a).orthogonal().normalized() * rng.randf_range(-0.55, 0.55) * long
+		var side_2 := (b - a).orthogonal().normalized() * rng.randf_range(-0.55, 0.55) * long
+		if k < 40:
+			side_ *= 0.3
+			side_2 *= 0.3
+		var line := PackedVector2Array()
+		var steps := maxi(ceili(long / 9.0), 2)
+		for i in steps + 1:
+			line.append(a.bezier_interpolate(a.lerp(b, 0.33) + side_, a.lerp(b, 0.67) + side_2, b, float(i) / steps))
+		var good := roomy(line) - (side_.length() + side_2.length()) * 0.012
+		if good > most:
+			most = good
+			best = line
+	for i in best.size() - 1:
+		paved.append([best[i], best[i + 1]])
 
 func path(p: Vector2) -> float:
 	## Distance to the nearest dirt road.
@@ -543,17 +690,9 @@ func ground() -> void:
 				n.append(slope(gx + o.x, gz + o.y))
 			for t in [[0, 1, 2], [0, 2, 3]]:
 				land.face([q[t[0]], q[t[1]], q[t[2]]], "sand", (q[0] + q[2]) / 2.0 + Vector3.DOWN * 9.0, [], [], [n[t[0]], n[t[1]], n[t[2]]])
-	# far desert outside the cliffs
-	land.blocks = false
-	for i in 24:
-		var a := TAU * i / 24
-		var b := TAU * (i + 1) / 24
-		land.face([Vector3(cos(a), 0, sin(a)) * (RADIUS + 5.0) + Vector3.UP * 0.5, Vector3(cos(b), 0, sin(b)) * (RADIUS + 5.0) + Vector3.UP * 0.5,
-			Vector3(cos(b), 0, sin(b)) * 800.0, Vector3(cos(a), 0, sin(a)) * 800.0], "sand", Vector3.DOWN * 50.0)
-	land.blocks = true
 
 const SPAN := RADIUS * 2.0 + 40.0  ## Metres the soil picture covers
-const DOTS := 300
+const DOTS := 400
 
 func apply() -> void:
 	## How far away small things are drawn, from the settings.
@@ -571,7 +710,12 @@ func soil() -> ShaderMaterial:
 	var trail := PackedFloat32Array()  # how close the nearest road is, only looked up beside the roads
 	trail.resize(DOTS * DOTS)
 	trail.fill(9.0)
-	for r in roads:
+	var tar := trail.duplicate()  # the same for asphalt
+	var road := PackedByteArray()
+	road.resize(DOTS * DOTS * 2)
+	for n in roads.size():
+		var r: Array = roads[n]
+		var into := tar if n < paved.size() else trail
 		var box := Rect2(r[0], Vector2.ZERO).expand(r[1]).grow(6.0)
 		var one := ((box.position / SPAN + Vector2(0.5, 0.5)) * DOTS).floor().max(Vector2.ZERO)
 		var two := ((box.end / SPAN + Vector2(0.5, 0.5)) * DOTS).ceil().min(Vector2.ONE * DOTS)
@@ -580,16 +724,34 @@ func soil() -> ShaderMaterial:
 			for x in range(int(one.x), int(two.x)):
 				var q: Vector2 = Vector2((x + 0.5) / DOTS - 0.5, (z + 0.5) / DOTS - 0.5) * SPAN - r[0]
 				var far := (q - long * clampf(q.dot(long) / long.length_squared(), 0.0, 1.0)).length()
-				if far < trail[z * DOTS + x]:
-					trail[z * DOTS + x] = far
+				if far < into[z * DOTS + x]:
+					into[z * DOTS + x] = far
+		if n < paved.size():
+			tar = into
+		else:
+			trail = into
 	for z in DOTS:
 		for x in DOTS:
 			var p := (Vector2(x + 0.5, z + 0.5) / DOTS - Vector2(0.5, 0.5)) * SPAN
 			var wet := p.distance_to(oasis_at)
 			var wobble := noise.get_noise_2d(p.x * 2.4 + 90.0, p.y * 2.4)
 			var dry := river(p)
-			var dirt := maxf(maxf(15.0 - p.length(), 10.0 - dry), pond + 4.0 - wet)
+			var dirt := maxf(maxf(15.0 - p.distance_to(square_at), 10.0 - dry), pond + 4.0 - wet)
 			dirt = maxf(maxf(dirt, 2.3 - trail[z * DOTS + x]), (-0.27 - wobble) * 18.0)
+			var hard := 2.9 - tar[z * DOTS + x]
+			dirt = maxf(dirt, hard + 1.6)
+			var pave := -9.0
+			var t := (p - town_at)
+			if t.length() < 62.0:
+				t = t.rotated(town_turn)
+				var x_ := absf(t.x)
+				var z_ := absf(t.y)
+				hard = maxf(hard, minf(Town.STREET - minf(x_, z_), Town.HALF + 6.0 - maxf(x_, z_)))
+				pave = minf(Town.WALK - minf(x_, z_), Town.HALF + 1.0 - maxf(x_, z_))
+				dirt = maxf(dirt, Town.HALF + 4.0 - maxf(x_, z_))
+			hard -= maxf(wobble - 0.22, 0.0) * 16.0 + maxf(-0.34 - wobble, 0.0) * 14.0  # sand and holes in the road
+			road[(z * DOTS + x) * 2] = int(clampf(0.5 + hard / 6.0, 0.0, 1.0) * 255.0)
+			road[(z * DOTS + x) * 2 + 1] = int(clampf(0.5 + pave / 6.0, 0.0, 1.0) * 255.0)
 			var mud := maxf(5.5 - dry, pond + 0.5 - wet)
 			if p.length() > RADIUS + 8.0:
 				dirt = -9.0
@@ -597,7 +759,8 @@ func soil() -> ShaderMaterial:
 			var at := (z * DOTS + x) * 4
 			data[at] = int(clampf(0.5 + dirt / 6.0, 0.0, 1.0) * 255.0)
 			data[at + 1] = int(clampf(0.5 + mud / 6.0, 0.0, 1.0) * 255.0)
-			data[at + 2] = int(clampf(0.5 + (forest + wobble * 14.0 - wet) / 6.0, 0.0, 1.0) * 255.0)
+			var green := maxf(forest + wobble * 14.0 - wet, minf(LANDS[land_kind].wild + wobble * 13.0, 2.4 if p.length() < RADIUS + 6.0 else -9.0))
+			data[at + 2] = int(clampf(0.5 + green / 6.0, 0.0, 1.0) * 255.0)
 			data[at + 3] = int(clampf(0.78 + wobble * 0.16 + noise.get_noise_2d(p.x * 9.0, p.y * 9.0) * 0.08, 0.0, 1.0) * 255.0)
 	for s in shade:
 		var mid: Vector2 = (s[0] / SPAN + Vector2(0.5, 0.5)) * DOTS
@@ -615,31 +778,68 @@ func soil() -> ShaderMaterial:
 	m.set_shader_parameter("drift", load("res://textures/drift.png"))
 	Kit.painted.soil = m
 	m.set_shader_parameter("soil", ImageTexture.create_from_image(Image.create_from_data(DOTS, DOTS, false, Image.FORMAT_RGBA8, data)))
+	m.set_shader_parameter("road", ImageTexture.create_from_image(Image.create_from_data(DOTS, DOTS, false, Image.FORMAT_RG8, road)))
+	m.set_shader_parameter("hard", Vector2(Kit.layer("asphalt"), Kit.layer("paving")))
 	m.set_shader_parameter("span", SPAN)
+	m.set_shader_parameter("soil_tint", Color(LANDS[land_kind].soil))
+	m.set_shader_parameter("earth_tint", Color(LANDS[land_kind].earth))
+	m.set_shader_parameter("leaf_tint", Color(LANDS[land_kind].leaf))
 	m.set_shader_parameter("plain_layer", float(Kit.layer("plain")))
 	m.set_shader_parameter("layers", Vector4(Kit.layer("sand"), Kit.layer("dirt"), Kit.layer("mud"), Kit.layer("grass")))
 	return m
 
 # --------------------------------------------------------------- the barrier
+func rise(a: float, r: float) -> float:
+	## How high the hills round the arena are, seen from the middle in direction a.
+	var t := r - RADIUS
+	var p := Vector2.from_angle(a)
+	var peak := 21.0 + noise.get_noise_2d(p.x * 190.0 + 400.0, p.y * 190.0) * 17.0 + noise.get_noise_2d(p.x * 620.0, p.y * 620.0 + 300.0) * 7.0
+	var y := peak * (smoothstep(-3.0, 36.0, t) * 0.55 + smoothstep(6.0, 34.0, t) * 0.45) * (1.0 - smoothstep(40.0, 92.0, t))
+	return y + noise.get_noise_2d(p.x * r * 4.0, p.y * r * 4.0) * 5.0 * smoothstep(2.0, 16.0, t)
+
 func cliffs() -> void:
-	## Two rings of layered stone towers. The front ones overlap, so there is no gap.
-	for ring in 2:
-		var many := 78 if ring == 0 else 47
+	## One closed ring of hills: sand at the foot, bare rock where it gets steep.
+	var before := made()
+	var many := 150
+	var steps := [-2.0, 3.0, 8.0, 13.0, 19.0, 26.0, 34.0, 44.0, 58.0, 76.0, 94.0]
+	var sand := Kit.layer("sand")
+	var rock_ := Kit.layer("cliff")
+	var both := float(sand + 64 * rock_)
+	var low := Color(LANDS[land_kind].soil) * 0.5
+	var high := Color(LANDS[land_kind].stone) * 0.5
+	var at := func(i: int, k: int) -> Vector3:
+		var a := TAU * (i + (0.5 if k % 2 else 0.0)) / many
+		var r: float = RADIUS + steps[k] + noise.get_noise_2d(cos(a) * 300.0 + k * 40.0, sin(a) * 300.0) * 2.5 * (1.0 if k else 0.0)
+		var on := 0.0
+		if k == 0:  # it grows out of the ground
+			on = height(cos(a) * r, sin(a) * r) - 0.6
+		else:
+			on = rise(a, r) + (height(cos(a) * r, sin(a) * r) * 0.5 if k == 1 else 0.0)
+		return Vector3(cos(a) * r, on, sin(a) * r)
+	var way := func(p: Vector3) -> Vector3:
+		var a := atan2(p.z, p.x)
+		var r := Vector2(p.x, p.z).length()
+		var out := (rise(a, r + 2.0) - rise(a, r - 2.0)) / 4.0
+		var side_ := (rise(a + 0.012, r) - rise(a - 0.012, r)) / (0.024 * r)
+		return (Vector3.UP - Vector3(cos(a), 0, sin(a)) * out - Vector3(-sin(a), 0, cos(a)) * side_).normalized()
+	for k in steps.size() - 1:
 		for i in many:
-			var before := made()
-			var a := TAU * (i + rng.randf_range(-0.12, 0.12)) / many
-			var far := RADIUS + 5.5 + ring * 12.0 + rng.randf_range(-0.8, 1.0)
-			var wide := 8.6 if ring == 0 else 15.0
-			var tall := rng.randf_range(12.0, 19.0) + ring * 11.0
-			var at := Transform3D(Basis(Vector3.UP, rng.randf() * TAU), Vector3(cos(a) * far, -2.0, sin(a) * far))
-			var thin := rng.randf_range(0.72, 0.86)
-			var skin := "rock" if rng.randf() < 0.6 else "rock_dark"
-			crag(at, wide, thin, tall, skin)
-			count("cliff", before)
-	# fallen blocks at the foot
-	for i in 108:
+			var q: Array = [at.call(i, k), at.call(i + 1, k), at.call(i, k + 1), at.call(i + 1, k + 1)]
+			for t in [[0, 1, 2], [1, 3, 2]] if k % 2 == 0 else [[0, 1, 3], [0, 3, 2]]:
+				for c in t:
+					var v: Vector3 = q[c]
+					var n: Vector3 = way.call(v)
+					var bare := clampf((0.93 - n.y) * 4.5 + noise.get_noise_2d(v.x * 3.0, v.z * 3.0) * 0.5, 0.0, 1.0)
+					# rock lies on it in layers, sand from above
+					var a := atan2(v.z, v.x)
+					var spot_ := Vector2(v.x, v.z).lerp(Vector2(a * RADIUS, -v.y * 1.3), 1.0 if k < 8 else 0.0) / 5.0
+					cliff.corner(v, n, low.lerp(high, bare), 1.0, spot_, Vector2(both, bare))
+	count("hills", before)
+	counts.erase("hills")  # it is the ground, not a thing
+	# loose blocks at the foot
+	for i in 90:
 		var a := deco.randf() * TAU
-		var big := deco.randf_range(0.7, 2.4)
+		var big := deco.randf_range(0.6, 2.0)
 		var p := Vector2.from_angle(a) * deco.randf_range(RADIUS - 1.0 + big, RADIUS + 3.0)
 		cliff.low = 0.6
 		cliff.high = 1.05
@@ -647,46 +847,56 @@ func cliffs() -> void:
 	cliff.low = 1.0
 	cliff.high = 1.0
 
-func crag(at: Transform3D, wide: float, thin: float, tall: float, skin: String) -> void:
-	## A rough tower with a ledge. The stone layers run on from one tower to the next.
-	var ways := []
-	for i in 8:
-		ways.append(deco.randf_range(0.86, 1.16))
-	var ledge := tall * deco.randf_range(0.45, 0.65)
+func peaks(p: Vector2) -> float:
+	## How high the land beyond the hills is: a plain first, then range after range of mountains.
+	var far := p.length() - RADIUS
+	var ridge := 1.0 - absf(noise.get_noise_2d(p.x * 0.21 + 900.0, p.y * 0.21)) * 2.1
+	var small_ := 1.0 - absf(noise.get_noise_2d(p.x * 0.62, p.y * 0.62 + 700.0)) * 2.0
+	var here := clampf(ridge * 0.78 + small_ * 0.22, 0.0, 1.0)
+	var tall := lerpf(42.0, 175.0, smoothstep(110.0, 420.0, far)) * clampf(0.72 + noise.get_noise_2d(p.x * 0.13 - 500.0, p.y * 0.13) * 1.3, 0.35, 1.15)
+	return -0.5 + (pow(here, 1.45) * tall + noise.get_noise_2d(p.x * 1.9, p.y * 1.9) * 9.0) * smoothstep(92.0, 190.0, far)
+
+func beyond() -> void:
+	## Mountains nobody can reach. They are only a picture: no body, no shadow, and the dust makes them pale.
+	var kit := Kit.new()
+	kit.blocks = false
+	var many := 168
+	var steps := [90.0, 118.0, 142.0, 166.0, 192.0, 220.0, 250.0, 282.0, 318.0, 358.0, 402.0, 450.0, 505.0, 570.0, 650.0]
+	var both := float(Kit.layer("sand") + 64 * Kit.layer("cliff"))
+	var low := Color(LANDS[land_kind].soil) * 0.5
+	var high := Color(LANDS[land_kind].stone) * 0.5
 	var rows := []
-	var move := Vector3(deco.randf_range(-1, 1), 0, deco.randf_range(-1, 1)) * wide * 0.07
-	for level in [[1.04, 0.0, 0.0], [0.93, ledge, 0.3], [0.80, ledge + 0.5, 1.0], [thin * 0.88, tall, 1.0]]:
+	for k in steps.size():
 		var row := []
-		for i in 8:
-			var a := TAU * i / 8
-			var bump := deco.randf_range(-0.7, 0.7) if level[1] > 0.0 else 0.0
-			row.append(at * (Vector3(cos(a), 0, sin(a)) * wide * ways[i] * level[0] + Vector3.UP * (level[1] + bump) + move * level[2]))
+		for i in many + 1:
+			var p: Vector2 = Vector2.from_angle(TAU * ((i % many) + (0.5 if k % 2 else 0.0)) / many) * (RADIUS + steps[k])
+			var y := peaks(p) if k < steps.size() - 1 else -2.0
+			var n := Vector3(peaks(p - Vector2(6, 0)) - peaks(p + Vector2(6, 0)), 12.0, peaks(p - Vector2(0, 6)) - peaks(p + Vector2(0, 6))).normalized()
+			row.append([Vector3(p.x, y, p.y), n, clampf((0.95 - n.y) * 4.0, 0.0, 1.0)])
 		rows.append(row)
-	var big: float = Kit.look(skin)[1]
-	var mid := at * Vector3(0, tall * 0.4, 0)
-	for k in 3:
-		var u := 0.0
-		for i in 8:
-			var j := (i + 1) % 8
-			var q := [rows[k][i], rows[k][j], rows[k + 1][j], rows[k + 1][i]]
-			if k == 1:
-				cliff.face(q, "sand_dark", at * Vector3(0, -50, 0))
-				continue
-			var next: float = u + (q[0] as Vector3).distance_to(q[1]) / big
-			var dark := 0.66 if k == 0 else 0.86
-			cliff.face(q, skin, mid, [Vector2(u, -q[0].y / big), Vector2(next, -q[1].y / big), Vector2(next, -q[2].y / big), Vector2(u, -q[3].y / big)], [dark, dark, 1.06, 1.06])
-			u = next
-	cliff.face(rows[3], "sand_dark", mid)
+	for k in steps.size() - 1:
+		for i in many:
+			var q := [rows[k][i], rows[k][i + 1], rows[k + 1][i], rows[k + 1][i + 1]]
+			for t in [[0, 1, 2], [1, 3, 2]] if k % 2 == 0 else [[0, 1, 3], [0, 3, 2]]:
+				for c in t:
+					var v: Vector3 = q[c][0]
+					var a := TAU * (i + int(c % 2 == 1)) / many
+					kit.corner(v, q[c][1], (low * 1.2).lerp(high * cliff.wash, q[c][2]), 1.0, Vector2(a * (RADIUS + 260.0), -v.y * 1.4 + v.x * 0.2) / 11.0, Vector2(both, q[c][2]))
+	total += kit.verts.size() / 3
+	var node := kit.mesh_node(Kit.paint("land"))
+	node.name = "Mountains"
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(node)
 
 func wall() -> void:
 	## An unseen wall in front of the cliffs, so nobody climbs or flies out.
 	var body := StaticBody3D.new()
 	body.name = "Barrier"
-	for i in 76:
-		var a := TAU * i / 76
+	for i in 90:
+		var a := TAU * i / 90
 		var hit := CollisionShape3D.new()
 		hit.shape = BoxShape3D.new()
-		(hit.shape as BoxShape3D).size = Vector3(1.0, 80.0, TAU * RADIUS / 76 + 1.0)
+		(hit.shape as BoxShape3D).size = Vector3(1.0, 80.0, TAU * RADIUS / 90 + 1.0)
 		hit.transform = Transform3D(Basis(Vector3.UP, -a), Vector3(cos(a), 0, sin(a)) * (RADIUS + 0.5) + Vector3.UP * 30.0)
 		body.add_child(hit)
 	add_child(body)
@@ -705,6 +915,7 @@ func side(base: Transform3D, from: Vector2, to: Vector2, tall: float, holes: Arr
 	var x := -0.175
 	for h in holes + [null]:
 		var stop: float = h[0] - h[1] / 2.0 if h else from.distance_to(to) + 0.175
+		var before := made()
 		panel(at, x, stop, 0.0, tall, skin, foot, out)
 		if h:
 			x = stop + h[1]
@@ -712,6 +923,7 @@ func side(base: Transform3D, from: Vector2, to: Vector2, tall: float, holes: Arr
 				panel(at, stop, x, 0.0, h[2], skin, foot, out)
 			panel(at, stop, x, h[3], tall, skin, foot, out)
 			opening(at, stop, x, h[2], h[3], out)
+			count("wall with a window", before)
 
 func panel(at: Transform3D, x0: float, x1: float, y0: float, y1: float, skin: String, foot: String, out: float, kit: Kit = null) -> void:
 	## Both faces of a piece of wall. Outdoors the bottom has its own painted texture.
@@ -720,7 +932,9 @@ func panel(at: Transform3D, x0: float, x1: float, y0: float, y1: float, skin: St
 		kit = things
 		if y0 < 1.0:
 			foot(put(at, (x0 + x1) / 2.0, 0, 0), (x1 - x0) / 2.0, 0.175)
-		begin("wall", at.origin, {"wall_at": at, "x0": x0, "x1": x1, "y0": y0, "y1": y1, "skin": skin, "foot": foot, "out": out})
+		begin("wall", at.origin, {"wall_at": at, "x0": x0, "x1": x1, "y0": y0, "y1": y1, "skin": skin, "foot": foot, "out": out, "wash": things.wash})
+		if tower and tower[1] < towers[tower[0]].wall.size():
+			towers[tower[0]].wall[tower[1]] += (x1 - x0) * (y1 - y0)
 	if y0 < 1.65:
 		var top := minf(y1, 1.65)
 		kit.sheet(at, x0, x1, y0, top, 0.175 * out, foot, [dim(y0), dim(y0), dim(top), dim(top)])
@@ -745,14 +959,27 @@ func opening(at: Transform3D, x0: float, x1: float, y0: float, y1: float, out: f
 		var b: Vector2 = c[(k + 1) % 4]
 		things.face([at * Vector3(a.x, a.y, -0.2), at * Vector3(b.x, b.y, -0.2), at * Vector3(b.x, b.y, 0.2), at * Vector3(a.x, a.y, 0.2)], "wood", at * Vector3((x0 + x1) / 2.0, (y0 + y1) / 2.0, 0), things.plank("wood", a.distance_to(b), 0.4))
 	things.blocks = false
-	if y0 > 0.0:
+	if windows == "sill" and (y0 > 0.0 or x1 - x0 > 1.75 or at.origin.y > height(at.origin.x, at.origin.z) + 1.5):
+		var mid := (x0 + x1) / 2.0
+		var wide := x1 - x0
+		things.box(put(at, mid, y1, 0.2 * out), Vector3(wide + 0.36, 0.2, 0.16), "cement", true)
+		if y0 > 0.0:
+			things.box(put(at, mid, y0 - 0.12, 0.22 * out), Vector3(wide + 0.3, 0.12, 0.24), "cement", true)
+			if wide > 1.9:  # a shop window with a shutter that is half up
+				things.box(put(at, mid, y1 - 0.42, 0.04 * out), Vector3(wide - 0.02, 0.42, 0.10), "rollup", true)
+			else:
+				things.box(put(at, mid, y0, 0.0), Vector3(0.05, y1 - y0, 0.05), "wood")
+				things.box(put(at, mid, lerpf(y0, y1, 0.62), 0.0), Vector3(wide, 0.05, 0.05), "wood", true)
+	elif y0 > 0.0:
 		var half := (x1 - x0) / 2.0
 		for k in [-1.0, 1.0]:
 			var hinge := put(at, x0 if k < 0.0 else x1, y0 - 0.03, 0.21 * out, 0.28 * k * out)
 			things.box(put(hinge, half * 0.5 * k, 0, 0), Vector3(half, y1 - y0 + 0.06, 0.05), "shutter", false, "", [1, 2, 3] if out > 0.0 else [0, 1, 3])
 	else:
 		var hinge := put(at, x0, 0.07, 0.2 * out, PI + 0.42)
+		things.blocks = true
 		things.box(put(hinge, (x1 - x0) * 0.46, 0, 0), Vector3((x1 - x0) * 0.92, y1 - 0.2, 0.07), "wood")
+		foot(put(hinge, (x1 - x0) * 0.46, 0, 0), (x1 - x0) * 0.46, 0.04)
 	things.blocks = true
 	finish()
 	window(at, x0, x1, y0, y1)
@@ -769,13 +996,17 @@ func house(i: int) -> void:
 	var p := Vector2(houses[i][0], houses[i][1])
 	var kind: int = houses[i][2]
 	# the door looks at the square
-	var base := turned(spot(p), atan2(-p.x, -p.y))
-	if kind == 2:
-		dome(base)
-	else:
-		stone(base, kind == 1, i)
-	guns.append(base * (Vector3(0.35, 0.125, 0.45) if kind == 2 else Vector3(0.0, 0.13, -0.1)))
-	shade.append([Vector2(base.origin.x, base.origin.z), 6.0 if kind == 2 else 6.8, 0.30])
+	var base := turned(spot(p), facing(p))
+	match kind:
+		2: dome(base)
+		3: mundul(base, i)
+		4: shack(base, i)
+		5: long_house(base, i)
+		_: stone(base, kind == 1, i)
+	if not kind in [2, 3, 4]:
+		return  # the builder did the rest
+	guns.append(base * (Vector3(0.35, 0.125, 0.45) if kind in [2, 3] else Vector3(0.0, 0.13, -0.1)))
+	shade.append([Vector2(base.origin.x, base.origin.z), 6.0 if kind in [2, 3] else 6.8, 0.30])
 	doors.append({"outside": base * Vector3(0, 0.3, 6.2), "inside": base * Vector3(0, 0.3, 0.2)})
 
 func base_of(s: Array) -> Transform3D:
@@ -826,6 +1057,8 @@ func wrecks() -> void:
 # ------------------------------------------------------- what stands in the way
 func foot(at: Transform3D, half_long: float, half_wide: float) -> void:
 	## Something you cannot walk through, at ground level.
+	if at.origin.y > height(at.origin.x, at.origin.z) + 1.5:
+		return  # upstairs
 	prints.append([Vector2(at.origin.x, at.origin.z), Vector2(at.basis.x.x, at.basis.x.z).normalized(), half_long, half_wide])
 
 func foot_round(p: Vector2, r: float) -> void:
@@ -877,52 +1110,117 @@ func fill_mask() -> void:
 
 func open_ground(p: Vector2) -> bool:
 	## No house or bigger building here.
+	for b in plots:
+		var q := (p - Vector2(b[0], b[1])).rotated(b[4])
+		if absf(q.x) < b[2] + 0.5 and absf(q.y) < b[3] + 0.5:
+			return false
+	if p.distance_to(town_at) < Town.ROUND:
+		return true
 	return space(p, 0.0) > -1.5
 
 func stone(base: Transform3D, stairs: bool, i: int) -> void:
+	## A square house. The ones with stairs have a way up to the roof, and some have a second floor.
+	var its := walls(i)
+	var town := Town.new(self)
+	var tint: String = ["ffffff", "ffe9cf", "f3d9c4", "e2eee6"][i % 4]
+	var look := [its[0], its[1], tint, "lime" if its[0] != "lime" else "stone"]
+	town.building(base, {"w": 4.5 if stairs else 4.1, "d": 4.3 if stairs else 3.3, "floors": 2 if stairs and i % 2 else 1, "look": look, "roof": stairs, "seed": i, "name": "house"})
+	yard(base, i, stairs, 4.3 if stairs else 3.3)
+
+func walls(i: int) -> Array:
+	return LANDS[land_kind].walls[i % 3]
+
+func furnish(base: Transform3D, i: int, more: float, d: float) -> void:
+	## The room of a square house. more: how much further out its side walls stand.
+	bed(put(base, -2.7 - more, 0.06, -1.6))
+	chest(put(base, 2.6 + more, 0.06, -2.3, -0.3))
+	drawers(put(base, 2.95 + more, 0.06, 1.2, -PI / 2))
+	inside.blocks = false
+	# a shelf with pots
+	var at := put(base, more, 0, 0)
+	inside.box(put(at, 1.9, 1.78, -d + 0.36), Vector3(1.5, 0.06, 0.34), "wood", true)
+	for x in [1.5, 1.95, 2.4]:
+		pot(inside, put(at, x, 1.84, -d + 0.36, x * 3.0), 0.12 + 0.03 * fmod(x * 7.0, 1.0))
+	inside.blocks = true
+	household(put(base, -more, 0, 0), i)
+
+func shack(base: Transform3D, i: int) -> void:
+	## Put together from rusty roof plates and planks, with one slanting roof and old tyres to hold it down.
 	var w := 3.7
 	var d := 3.1
-	var tall := 3.3
-	var skin: String = "plaster" if i % 3 != 1 else "clay"
-	var foot: String = "clay_low" if skin == "clay" else ["plaster_low", "plaster_low2"][i / 3 % 2]
 	var before := made()
-	things.box(put(base, 0, -1.6, 0), Vector3(w * 2 + 0.6, 1.66, d * 2 + 0.6), "stone", false, "floor")
-	side(base, Vector2(-w, d), Vector2(w, d), tall, [[w, 1.7, 0.0, 2.75]], skin, foot, 1.0)
-	side(base, Vector2(-w, -d), Vector2(w, -d), tall, [[w, 1.3, 1.2, 2.3]], skin, foot, -1.0)
-	side(base, Vector2(-w, -d), Vector2(-w, d), tall, [[d, 1.2, 1.2, 2.3]], skin, foot, 1.0)
-	side(base, Vector2(w, -d), Vector2(w, d), tall, [] if stairs else [[d, 1.2, 1.2, 2.3]], skin, foot, -1.0)
-	things.box(put(base, 0, tall, 0), Vector3(w * 2 + 0.5, 0.25, d * 2 + 0.5), "wood", true, "floor", [0, 1, 2, 3], "poles")
-	for z in [-d, d]:
-		things.box(put(base, 0, tall + 0.25, z), Vector3(w * 2 + 0.5, 0.45, 0.3), skin)
-	things.box(put(base, -w, tall + 0.25, 0), Vector3(0.3, 0.45, d * 2 - 0.3), skin, false, "", [1, 3])
-	for x in [-2.7, 0.0, 2.7]:  # roof beams stick out over the door side
-		things.box(put(base, x, tall - 0.3, d + 0.45), Vector3(0.2, 0.2, 0.62), "wood", true, "", [1, 2, 3])
-	things.box(put(base, 0, 2.75, d + 0.06), Vector3(2.3, 0.2, 0.5), "wood", true)
-	if stairs:
-		for s in 8:
-			things.blocks = false
-			var long := 1.4 if s == 7 else 0.62  # the top step is a landing
-			things.box(put(base, w + 0.85, 0, d - 0.04 - s * 0.62 - long / 2.0), Vector3(1.3, (s + 1) * 0.443, long), skin, false, "floor", [0, 1, 2] if s == 7 else [1, 2])
-			things.blocks = true
-		ramp(base, w + 0.85, d + 0.45, d - 4.38, d - 5.78, tall + 0.25)
-		foot(put(base, w + 0.85, 0, -0.04), 0.65, 2.64)
-		climbs.append({"foot": base * Vector3(w + 0.85, 0.1, d + 1.3), "top": base * Vector3(w + 0.85, tall + 0.25, -2.0)})
-	else:
-		things.box(put(base, w, tall + 0.25, 0), Vector3(0.3, 0.45, d * 2 - 0.3), skin, false, "", [1, 3])
-	count("house with stairs" if stairs else "house", before)
-	bed(put(base, -2.7, 0.06, -1.6))
-	chest(put(base, 2.6, 0.06, -2.3, -0.3))
-	drawers(put(base, 2.95, 0.06, 1.2, -PI / 2))
-	inside.box(put(base, 0, 0.06, 0), Vector3(2.4, 0.03, 1.6), "rug_red" if i % 2 else "rug_blue")
-	inside.blocks = false
-	# a shelf with pots and a woven mat on the wall
-	inside.box(put(base, 1.9, 1.78, -d + 0.36), Vector3(1.5, 0.06, 0.34), "wood", true)
-	for x in [1.5, 1.95, 2.4]:
-		pot(inside, put(base, x, 1.84, -d + 0.36, x * 3.0), 0.12 + 0.03 * fmod(x * 7.0, 1.0))
-	inside.sheet(base, -2.6, -1.1, 1.0, 2.5, d - 0.19, "mat")
-	inside.blocks = true
-	household(base, i)
-	yard(base, i, stairs)
+	things.box(put(base, 0, -1.6, 0), Vector3(w * 2 + 0.5, 1.66, d * 2 + 0.5), "cement", false, "floor")
+	things.wash = Color(["d9c9b8", "b7d3d6", "e0b79a", "c8d0b0"][i % 4])
+	side(base, Vector2(-w, d), Vector2(w, d), 3.05, [[w - 0.2, 1.8, 0.0, 2.7]], "tin", "tin", 1.0)
+	things.wash = Color(["b7d3d6", "e0b79a", "ffffff", "d9c9b8"][i % 4])
+	side(base, Vector2(-w, -d), Vector2(w, -d), 3.05, [[w, 1.5, 1.2, 2.3]], "tin", "tin", -1.0)
+	things.wash = Color.WHITE
+	side(base, Vector2(-w, -d), Vector2(-w, d), 3.05, [[d, 1.2, 1.2, 2.3]], "wood", "wood", 1.0)
+	things.wash = Color(["e0b79a", "ffffff", "b7d3d6", "d9c9b8"][i % 4])
+	side(base, Vector2(w, -d), Vector2(w, d), 3.05, [[d, 1.2, 1.2, 2.3]], "tin", "tin", -1.0)
+	things.wash = Color("cfc0b0")
+	var roof := base * Transform3D(Basis(Vector3.RIGHT, 0.10), Vector3(0, 3.42, 0.15))
+	things.box(roof, Vector3(w * 2 + 1.0, 0.07, d * 2 + 1.5), "tin", true)
+	things.wash = Color.WHITE
+	for x in [-w, w]:  # closes the gap under the slanting roof
+		things.box(put(base, x, 3.0, -0.75), Vector3(0.16, 0.44, 4.4), "wood", false, "", [1, 3])
+	things.box(put(base, 0, 3.0, -d), Vector3(w * 2, 0.62, 0.16), "wood", false, "", [0, 2])
+	things.box(put(base, 0, 3.0, d), Vector3(w * 2, 0.10, 0.16), "wood", false, "", [0, 2])
+	things.blocks = false
+	for t in [[-2.2, -1.4], [1.6, 0.4]]:
+		things.tube(roof * Transform3D(Basis(), Vector3(t[0], 0.07, t[1])), 0.42, 0.38, 0.22, 8, "tyre", true, "#1c1a18")
+	things.box(roof * Transform3D(Basis(Vector3.UP, 0.7), Vector3(2.6, 0.07, -1.6)), Vector3(1.6, 0.06, 0.24), "wood")
+	for x in [-w - 0.1, w + 0.1]:
+		things.box(put(base, x, 0, d + 0.36), Vector3(0.14, 3.0, 0.14), "wood")
+	things.blocks = true
+	count("tin shack", before)
+	furnish(base, i, 0.0, d)
+	yard(base, i, false, 3.1)
+
+func long_house(base: Transform3D, i: int) -> void:
+	## A long house with a shady porch along the front.
+	var its := walls(i + 1)
+	Town.new(self).building(base, {"w": 5.4, "d": 3.3, "floors": 1, "look": [its[0], its[1], ["ffffff", "ffdcc0", "dfeae8"][i % 3], "lime"], "roof": false, "seed": i, "name": "house"})
+	var before := made()
+	things.box(put(base, 0, -1.6, 4.75), Vector3(11.2, 1.66, 2.3), "stone", false, "floor")
+	begin("awning", base * Vector3(0, 2.8, 4.8))
+	var roof := base * Transform3D(Basis(Vector3.RIGHT, 0.17), Vector3(0, 2.86, 4.72))
+	things.box(roof, Vector3(11.0, 0.10, 2.5), "straw" if i % 2 else "tin", true)
+	for x in [-5.2, -1.7, 1.7, 5.2]:
+		foot(put(base, x, 0, 5.6), 0.1, 0.1)
+		things.box(put(base, x, 0, 5.6), Vector3(0.17, 2.72, 0.17), "wood")
+	finish()
+	count("porch", before)
+	pot(things, put(base, 3.1, 0.06, 4.3), 0.36)
+	basket(put(base, -3.4, 0.06, 4.3), 0.33)
+
+func mundul(base: Transform3D, i: int) -> void:
+	## A round hut of red mud with a tall roof of grass.
+	var before := made()
+	var r := 3.75
+	things.tube(put(base, 0, -1.6, 0), 4.05, 4.0, 1.66, 8, "stone", true, "floor")
+	for s in 8:
+		var a := Vector2(sin(TAU * (s - 0.5) / 8), cos(TAU * (s - 0.5) / 8)) * r
+		var b := Vector2(sin(TAU * (s + 0.5) / 8), cos(TAU * (s + 0.5) / 8)) * r
+		var half := a.distance_to(b) / 2.0
+		side(base, a, b, 3.0, [[half, 1.8, 0.0, 2.72]] if s == 0 else [[half, 0.9, 1.3, 2.1]] if s in [2, 6] else [], "clay" if i % 3 else "plaster", "clay_low", 1.0)
+	count("round mud hut", before)
+	before = made()
+	things.low = 0.72
+	things.tube(put(base, 0, 2.78, 0), 5.0, 2.5, 1.75, 10, "straw", false)
+	things.low = 0.92
+	things.tube(put(base, 0, 4.5, 0), 2.72, 0.0, 2.0, 10, "straw", false)
+	things.low = 1.0
+	things.blocks = false
+	things.tube(put(base, 0, 6.2, 0), 0.16, 0.10, 0.7, 5, "bark", true)
+	for k in 8:  # rafters
+		var a := TAU * (k + 0.5) / 8
+		var from := base * Vector3(sin(a) * 4.75, 2.78, cos(a) * 4.75)
+		var to := base * Vector3(0, 6.05, 0)
+		things.tube(Transform3D(Basis(Quaternion(Vector3.UP, (to - from).normalized())), from), 0.07, 0.05, from.distance_to(to), 3, "wood", false)
+	things.blocks = true
+	count("grass roof", before)
+	nest(base)
 
 func household(base: Transform3D, i: int) -> void:
 	## What people keep in the corners, different in every house.
@@ -959,17 +1257,17 @@ func crate(at: Transform3D, big: float) -> void:
 	finish()
 	note("crate", at, inside, from)
 
-func yard(base: Transform3D, i: int, stairs: bool) -> void:
+func yard(base: Transform3D, i: int, stairs: bool, d: float) -> void:
 	## Things round a stone house: jars, baskets, crates and washing.
-	var by := spot_on(base, 2.75, 4.05)
+	var by := spot_on(base, 2.75, d + 0.95)
 	pot(things, by, 0.36)
-	pot(things, spot_on(base, 2.05, 4.0), 0.25)
+	pot(things, spot_on(base, 2.05, d + 0.9), 0.25)
 	if i % 2:
-		basket(spot_on(base, 3.3, 4.65), 0.33)
+		basket(spot_on(base, 3.3, d + 1.55), 0.33)
 	else:
-		begin("crate", spot_on(base, 3.45, 4.75).origin)
-		foot(put(spot_on(base, 3.45, 4.75), 0, 0, 0, 0.4), 0.35, 0.35)
-		things.box(put(spot_on(base, 3.45, 4.75), 0, 0, 0, 0.4), Vector3.ONE * 0.7, "crate")
+		begin("crate", spot_on(base, 3.45, d + 1.65).origin)
+		foot(put(spot_on(base, 3.45, d + 1.65), 0, 0, 0, 0.4), 0.35, 0.35)
+		things.box(put(spot_on(base, 3.45, d + 1.65), 0, 0, 0, 0.4), Vector3.ONE * 0.7, "crate")
 		finish()
 	if stairs:
 		return
@@ -1009,13 +1307,14 @@ func pot(kit: Kit, at: Transform3D, r: float) -> void:
 	kit.soft = false
 	finish()
 	count("pot", before)
-	if r > 0.22:
+	if r > 0.22 and at.origin.y < height(at.origin.x, at.origin.z) + 1.5:
 		foot_round(Vector2(at.origin.x, at.origin.z), r)
 	note("pot", at, kit, from)
 
 func basket(at: Transform3D, r: float) -> void:
 	var from := things.verts.size()
-	foot_round(Vector2(at.origin.x, at.origin.z), r)
+	if at.origin.y < height(at.origin.x, at.origin.z) + 1.5:
+		foot_round(Vector2(at.origin.x, at.origin.z), r)
 	begin("basket", at.origin)
 	things.low = 0.7
 	things.tube(at, r * 0.8, r, r * 1.3, 8, "mat", true, "straw")
@@ -1090,9 +1389,12 @@ func dome(base: Transform3D) -> void:
 	things.sheet(base, -1.36, -0.72, 0.25, 2.8, 3.36, "blanket", [0.7, 0.8, 1.0, 1.0])  # a cloth pulled aside
 	things.blocks = true
 	count("round hut", before)
+	nest(base)
+
+func nest(base: Transform3D) -> void:
+	## What stands in a round hut, and the pen beside it.
 	bed(put(base, -1.75, 0.06, -0.9, 0.35))
 	chest(put(base, 1.5, 0.06, -1.6, -0.5))
-	inside.tube(put(base, 0.4, 0.05, 0.6, 0.4), 1.12, 1.12, 0.03, 8, "mat")
 	pot(inside, put(base, 2.55, 0.06, 0.5), 0.3)
 	basket(put(base, 2.3, 0.06, 1.5), 0.32)
 	pot(things, spot_on(base, 2.6, 4.2), 0.34)
@@ -1124,12 +1426,14 @@ func bed(at: Transform3D) -> void:
 	var from := inside.verts.size()
 	if at.origin.y < height(at.origin.x, at.origin.z) + 1.0:
 		foot(at, 0.6, 1.06)
+	begin("store", at.origin, {"loot": loot.size()})
 	for z in [-1.0, 1.0]:
 		inside.box(put(at, 0, 0, z), Vector3(1.2, 0.62 if z > 0.0 else 0.95, 0.12), "wood")
 	inside.box(put(at, 0, 0.34, 0), Vector3(1.15, 0.12, 2.0), "wood", true)
 	inside.box(put(at, 0, 0.46, 0), Vector3(1.08, 0.16, 1.9), "cream")
 	inside.box(put(at, 0, 0.44, 0.28), Vector3(1.2, 0.2, 1.32), "blanket")
 	inside.box(put(at, 0, 0.62, -0.68), Vector3(0.78, 0.12, 0.42), "cream")
+	finish()
 	count("bed", before)
 	note("bed", at, inside, from)
 	loot.append({"pos": at * Vector3(0.5, 0.3, 0), "kind": "under the bed", "at": at})
@@ -1139,12 +1443,14 @@ func chest(at: Transform3D) -> void:
 	var from := inside.verts.size()
 	if at.origin.y < height(at.origin.x, at.origin.z) + 1.0:
 		foot(at, 0.59, 0.41)
+	begin("store", at.origin, {"loot": loot.size()})
 	inside.low = 0.7
 	inside.box(at, Vector3(1.1, 0.5, 0.7), "chest")
 	inside.low = 1.0
 	# the lid can open, see opened.gd. Under it is a dark inside.
 	inside.box(put(at, 0, 0.49, 0), Vector3(1.0, 0.03, 0.6), "#5e4731")
 	inside.box(put(at, 0, 0.30, 0.37), Vector3(0.18, 0.20, 0.08), "lock")
+	finish()
 	count("chest", before)
 	note("chest", at, inside, from)
 	loot.append({"pos": at * Vector3(0, 0.6, 0.3), "kind": "the chest", "at": at})
@@ -1153,6 +1459,7 @@ func drawers(at: Transform3D) -> void:
 	var before := made()
 	var from := inside.verts.size()
 	foot(at, 0.65, 0.33)
+	begin("store", at.origin, {"loot": loot.size()})
 	inside.low = 0.75
 	inside.box(at, Vector3(1.2, 1.1, 0.55), "wood")
 	inside.low = 1.0
@@ -1160,6 +1467,7 @@ func drawers(at: Transform3D) -> void:
 	for y in [0.1, 0.44, 0.78]:
 		inside.box(put(at, 0, y, 0.28), Vector3(1.04, 0.29, 0.05), "drawer")
 	pot(inside, put(at, -0.35, 1.16, 0), 0.13)
+	finish()
 	count("drawers", before)
 	note("drawers", at, inside, from)
 	loot.append({"pos": at * Vector3(0, 0.7, 0.3), "kind": "the drawers", "at": at})
@@ -1167,8 +1475,9 @@ func drawers(at: Transform3D) -> void:
 func square() -> void:
 	## The supply pile in the middle with 8 start spots round it, and a few market stalls.
 	var before := made()
-	things.tube(turned(Vector3(0, -0.3, 0), 0.2), 3.4, 3.1, 0.55, 8, "stone", true, "floor")
-	var pile := turned(Vector3(0, 0.25, 0), 0.0)
+	var here := Vector3(square_at.x, 0, square_at.y)
+	things.tube(turned(here + Vector3.DOWN * 0.3, 0.2), 3.4, 3.1, 0.55, 8, "stone", true, "floor")
+	var pile := turned(here + Vector3.UP * 0.25, 0.0)
 	things.low = 0.75
 	for c in [[-1.0, 0, 0.3, 1.2, 0.3], [0.9, 0, -0.7, 1.1, -0.2], [0.6, 0, 1.0, 0.9, 0.6], [-0.1, 1.15, -0.1, 0.95, 0.9]]:
 		begin("crate", put(pile, c[0], c[1], c[2]).origin)
@@ -1182,18 +1491,17 @@ func square() -> void:
 		chest(put(pile, c[0], 0, c[1], atan2(c[0], c[1])))
 	for i in 8:
 		var a := TAU * (i + 0.5) / 8
-		var p := Vector3(sin(a), 0, cos(a)) * 10.5
-		things.tube(turned(p + Vector3.DOWN * 0.3, 0.0), 1.0, 0.9, 0.36, 8, "stone", true, "floor")
+		var p := here + Vector3(sin(a), 0, cos(a)) * 10.5
 		starts.append(turned(p + Vector3.UP * 0.2, a))
 	for g in [[0.35, 2.55], [-2.45, -0.4], [1.75, -1.95]]:
 		guns.append(pile * Vector3(g[0], 0.05, g[1]))
 	for i in 8:
-		var p := Vector2.from_angle(TAU * i / 8 + 0.63) * 20.0
+		var p := square_at + Vector2.from_angle(TAU * i / 8 + 0.63) * 20.0
 		if free_spot(p, 1.5):
-			dummies.append(turned(spot(p), atan2(-p.x, -p.y)))
+			dummies.append(turned(spot(p), facing(p)))
 			taken.append([p, 1.5])
 	for s in STALLS:
-		stall(turned(Vector3(s[0], 0, s[1]), s[2]), "cloth" if s[0] < 0 else "teal")
+		stall(turned(here + Vector3(s[0], 0, s[1]), s[2]), "cloth" if s[0] < 0 else "teal")
 
 func stall(at: Transform3D, skin: String) -> void:
 	## A market stall with a striped roof.
@@ -1415,12 +1723,14 @@ func rock(p: Vector2, big: float) -> void:
 	rng.randf()
 	things.low = 0.62
 	things.high = 1.05
+	things.wash = Color(LANDS[land_kind].stone)
 	things.ico(Transform3D(Basis(Vector3.UP, turn) * Basis.from_scale(stretch), spot(p) + Vector3.UP * big * 0.2), "boulder")
 	things.blocks = false
 	for k in 2:  # smaller stones that broke off
 		var q := p + Vector2.from_angle(turn + k * 2.2) * big * 1.35
 		things.ico(Transform3D(Basis(Vector3.UP, turn * 3.0 + k) * Basis.from_scale(stretch * (0.30 - k * 0.1)), spot(q) + Vector3.UP * big * 0.05), "boulder")
 	things.blocks = true
+	things.wash = Color.WHITE
 	things.low = 1.0
 	things.high = 1.0
 	count("rock", before)
@@ -1448,11 +1758,11 @@ func oasis() -> void:
 
 func scatter() -> void:
 	var made := {"acacia": 0, "bush": 0, "rock": 0, "grass": 0, "palm": 0}
-	var wanted := {"acacia": 48, "bush": 50, "rock": 64, "grass": 62, "palm": 14}
-	for i in 5500:
+	var wanted: Dictionary = LANDS[land_kind].plants
+	for i in 11000:
 		var p := Vector2.from_angle(rng.randf() * TAU) * sqrt(rng.randf()) * (RADIUS - 3.0)
 		var kind: String = made.keys()[i % 5]
-		if made[kind] >= wanted[kind] or p.distance_to(oasis_at) < forest + 3.0 or path(p) < 3.4:
+		if made[kind] >= wanted[kind] * 1.2 or p.distance_to(oasis_at) < forest + 3.0 or path(p) < 3.4:
 			continue
 		var dry := river(p) < 10.0
 		if kind in ["acacia", "palm"] and (dry or not free_spot(p, 3.0)) or not free_spot(p, 1.0):
@@ -1472,9 +1782,9 @@ func extras() -> void:
 		if free_spot(p, 0.0):
 			tuft(p, deco.randf(), deco.randf_range(0.35, 0.95), "leaf")
 	var put_down := 0
-	for i in 4500:
+	for i in 6500:
 		var p := Vector2.from_angle(deco.randf() * TAU) * sqrt(deco.randf()) * (RADIUS - 2.0)
-		if put_down > 620:
+		if put_down > 1080:
 			break
 		if p.distance_to(oasis_at) < forest + 2.0 or path(p) < 2.6 or not free_spot(p, 0.2):
 			continue

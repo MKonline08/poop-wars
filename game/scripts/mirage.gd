@@ -20,6 +20,9 @@ func _ready() -> void:
 	add_to_group("soakable")
 
 func _physics_process(delta: float) -> void:
+	if ghost:  # net
+		super(delta)
+		return
 	act_like_him(delta)
 	super(delta)
 	left -= delta

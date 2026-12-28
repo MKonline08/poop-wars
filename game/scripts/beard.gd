@@ -89,6 +89,8 @@ func let_go(at_once := false) -> void:
 		return
 	if state == "pull" and not who:
 		p.shoved = maxf(p.shoved, 0.25)  # keeps his speed
+	if Net.host:  # net
+		Net.game.beard_off(p)
 	state = "back"
 	left = 0.0
 	if p.beard == self:

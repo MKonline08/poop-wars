@@ -16,6 +16,9 @@ uniform vec3 trim : source_color = vec3(0.5);
 uniform vec3 star = vec3(0.0);  // sticker: along the gun, up, size
 uniform float bright[16];  // how bright each skin is on average, so new paint keeps the scratches and the shading
 instance uniform float seen = 1.0;  // he and his gun fade in dots when the camera is right behind his head
+instance uniform vec4 water = vec4(0.0, 1.0, 0.0, 1.0);  // which way is up for the water inside, and how full it is
+uniform vec3 tank_mid = vec3(0.0);  // where the tank is
+uniform vec3 tank_half = vec3(4.0);
 varying vec3 flat_uv;
 varying vec3 at;
 varying vec3 out_way;
@@ -57,6 +60,15 @@ void fragment() {
 	float tape = is(skin, 9.0) + is(skin, 15.0) + is(skin, 11.0) * clean;
 	float plastic = is(skin, 3.0) + is(skin, 8.0);
 
+	// the water stays level while the gun turns, with a bright line on top, bubbles, and air above it
+	vec3 in_tank = at - tank_mid;
+	float half_high = dot(abs(water.xyz), tank_half);
+	float deep = (water.w * 2.2 - 1.1) * half_high + 0.004 * sin(in_tank.z * 70.0 + TIME * 5.0) - dot(in_tank, water.xyz);
+	float dry = wet * step(deep, 0.0);
+	float line_ = wet * step(0.0, deep) * step(deep, 0.009);
+	float bubble = wet * step(0.012, deep) * step(0.93, speck(floor(vec2(in_tank.z, dot(in_tank, water.xyz) - TIME * 0.05) * 85.0)));
+	light = mix(light, 0.5 + 0.5 * light, wet);
+
 	// worn: rust, and old water in the tank
 	float spot = blot(q * 23.0);
 	float rust = metal * step(0.66, spot);
@@ -78,6 +90,9 @@ void fragment() {
 	painted *= 0.84 * mix(1.0, 0.86 + 0.34 * smoothstep(0.2, 1.0, normalize(out_way).y * 0.5 + 0.5), pattern.w);  // gold shines softly on top
 	c = mix(worn, painted, fresh);
 
+	c = mix(c, vec3(0.30, 0.33, 0.33) * light, dry * 0.80);
+	c = mix(c, vec3(0.80, 0.95, 1.0), line_ * 0.85 + bubble * 0.45);
+
 	// a sticker with a white star
 	vec2 s = (floor((at.zy - star.xy) * 150.0) + 0.5) / 150.0 / max(star.z, 0.001);
 	float sticker = step(max(abs(s.x) * 0.72, abs(s.y)), 1.0) * step(0.002, star.z) * side * (1.0 - wet);
@@ -85,6 +100,6 @@ void fragment() {
 	vec3 flag = mix(vec3(0.09, 0.33, 0.72) * (0.8 + 0.2 * light), vec3(0.86, 0.88, 0.86), step(length(s), mix(0.92, 0.36, tip)));
 	c = mix(c, flag, sticker);
 	ALBEDO = c;
-	EMISSION = c * (0.22 + wet * fresh * (0.06 + 0.14 * clean));
+	EMISSION = c * (0.22 + (wet - dry) * fresh * (0.06 + 0.14 * clean));
 	ROUGHNESS = 1.0;
 }

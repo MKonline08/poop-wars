@@ -15,10 +15,10 @@ while [ ${#mine[@]} -lt $want ]; do
   done
   if [ ${#mine[@]} -lt $want ]; then
     # an exclusive job that holds one slot keeps it alive while it waits for the other
-    for s in "${mine[@]}"; do touch "$s"; done
+    for s in "${mine[@]}"; do touch -c "$s"; done
     if [ $want = 2 ] && [ ${#mine[@]} = 1 ] && [ "${mine[0]}" = "$Q/2" ]; then rm -rf "$Q/2"; mine=(); fi  # two of these never block each other
     sleep 1
   fi
 done
-( while sleep 10; do for s in "${mine[@]}"; do touch "$s" 2>/dev/null; done; done ) & beat=$!
+( while sleep 10; do for s in "${mine[@]}"; do touch -c "$s" 2>/dev/null; done; done ) & beat=$!
 nice -n 10 "$@"

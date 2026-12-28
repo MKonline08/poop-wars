@@ -95,11 +95,11 @@ func thicken(t: float) -> void:
 	## Between the dusty air of the map and the brown soup of the storm. High up the dust thins, so the plane can see the land.
 	var eye := get_viewport().get_camera_3d()
 	var high := smoothstep(9.0, 60.0, eye.global_position.y) if eye else 0.0
-	air.fog_depth_begin = lerpf(lerpf(clear.begin, 70.0, high), 0.0, minf(t * 1.6, 1.0))
-	air.fog_depth_end = lerpf(lerpf(clear.end, 520.0, high), SHORT, 1.0 - pow(1.0 - t, 2.5))
+	air.fog_depth_begin = lerpf(lerpf(clear.begin, 120.0, high), 0.0, minf(t * 1.6, 1.0))
+	air.fog_depth_end = lerpf(lerpf(clear.end, 760.0, high), SHORT, 1.0 - pow(1.0 - t, 2.5))
 	air.fog_density = lerpf(lerpf(clear.thick, 0.85, high), 1.0, t)
 	air.volumetric_fog_density = clear.dust * (1.0 - high)
-	air.fog_light_color = (clear.color as Color).lerp(Color("75654a"), high).lerp(FOG, t)
+	air.fog_light_color = (clear.color as Color).lerp(Color("8a7354"), high).lerp(FOG, t)
 	air.fog_sky_affect = lerpf(lerpf(clear.sky, 0.3, high), 1.0, t)
 	sun.light_energy = lerpf(clear.sun, clear.sun * 0.35, t)
 	air.ambient_light_energy = lerpf(clear.around, clear.around * 0.85, t)

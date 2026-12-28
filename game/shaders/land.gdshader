@@ -18,6 +18,7 @@ void fragment() {
 		float rough = textureLod(tiles, vec3(floor(UV * 64.0) / 64.0 * 2.0 + 0.004, plain_layer), 0.0).r + textureLod(tiles, vec3(floor(UV * 32.0) / 32.0 * 0.5 + 0.004, plain_layer), 0.0).r - 1.0;
 		c = mix(c, pick(UV, b).rgb, smoothstep(0.42, 0.58, UV2.y + rough * 1.5));
 	}
+	NORMAL = relief(UV, a, NORMAL, VERTEX, VIEW_MATRIX, 2.6);
 	ALBEDO = lit(c, COLOR.rgb) * cloud_shade(world.xz);
 	ROUGHNESS = 1.0;
 }

@@ -13,6 +13,14 @@ static func is_armor(kind: String) -> bool:
 static func kind_of(tier: String, slot: String) -> String:
 	return tier + "_" + slot
 
+static func loose(item: Dictionary) -> Dictionary:
+	## Armor from a chest or a backpack, as it is called on the floor.
+	return {"kind": kind_of(item.tier, item.slot), "n": 1.0} if item.kind == "armor" else item.duplicate()
+
+static func packed(kind: String) -> Dictionary:
+	## And the other way round.
+	return {"kind": "armor", "slot": kind.get_slice("_", 1), "tier": kind.get_slice("_", 0), "n": 1.0}
+
 static func label(kind: String) -> String:
 	return "%s %s" % [LootMenu.MADE[kind.get_slice("_", 0)], WORDS[kind.get_slice("_", 1)]]
 

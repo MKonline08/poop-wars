@@ -11,6 +11,7 @@ var hud: Hud
 var me: Dictionary
 var paper := Control.new()
 var wet := ColorRect.new()
+var heat := 0.0  ## The edge glows while he stands in a fire.
 var soaked := 0.0  ## How wet the edge of the screen is.
 var splash := 0.0  ## A bit more right after a hit.
 var arcs := []  ## {from: Vector3, left, much}
@@ -22,6 +23,7 @@ var tone := Hud.SAND
 var watch: Watch
 var end: EndScreen
 var clock := 0.0
+var plate := Rect2()  ## Where the big message is now.
 var about := {}  ## Who the big message is about.
 var tags := []  ## Where names are written this frame.
 
@@ -69,10 +71,14 @@ func fire_prompt() -> String:
 # ------------------------------------------------------------------ what happens
 func landed(who: Node, _target: Node, _amount: float, _out: bool) -> void:
 	if who == game.main.player:
-		hud.mark = maxf(hud.mark, 0.22)
+		hud.mark_head = game.main.water.head
+		hud.mark = maxf(hud.mark, 0.30 if hud.mark_head else 0.22)
 
-func hurt(f: Dictionary, amount: float, who: Node, _what: String) -> void:
+func hurt(f: Dictionary, amount: float, who: Node, what: String) -> void:
 	if f.player != game.main.player:
+		return
+	if what == "fire":
+		heat = minf(heat + 0.45, 1.0)
 		return
 	splash = minf(splash + amount * 0.008, 0.28)
 	if not who or who == f.player:
@@ -86,7 +92,7 @@ func hurt(f: Dictionary, amount: float, who: Node, _what: String) -> void:
 	arcs.append({"who": who.get_instance_id(), "from": (who as Node3D).global_position, "left": ARC, "much": amount})
 
 func mine(f: Dictionary) -> bool:
-	return not f.is_empty() and f.team == 0 and game.mode != "practice"
+	return not f.is_empty() and f.team == game.fighter_of(game.main.player).get("team", 0) and game.mode != "practice"  # net
 
 func gone(f: Dictionary, by: Dictionary, what: String) -> void:
 	var him := "you" if f.player == game.main.player else f.name as String
@@ -95,6 +101,10 @@ func gone(f: Dictionary, by: Dictionary, what: String) -> void:
 		text = "%s soaked %s" % [by.name, him]
 	elif what == "storm":
 		text = "The storm got %s" % him
+	elif what == "fire":
+		text = "%s walked into a fire" % ("You" if f.player == game.main.player else f.name)
+	elif what == "admin":
+		text = "The server took %s out" % him
 	elif what == "fall":
 		text = "%s fell out of the world" % f.name
 	hud.knocked(text, what)
@@ -140,7 +150,22 @@ func finish(_team: int) -> void:
 	if end:
 		return
 	await get_tree().create_timer(1.6, false).timeout
-	show_end()
+	if end:
+		return
+	if not Victory.wanted(game):
+		show_end()
+		return
+	if watch:
+		watch.queue_free()
+		watch = null
+	hud.visible = false
+	visible = false
+	var film := Victory.new()
+	film.game = game
+	film.done.connect(func():
+		show_end()
+		film.music.reparent(end))  # the song goes on
+	game.main.add_child(film)
 
 func show_end() -> void:
 	## The last screen: the winners, or your own place when you stop watching.
@@ -174,15 +199,17 @@ func _process(delta: float) -> void:
 	var p := hud.player
 	var low := clampf((42.0 - p.health) / 42.0, 0.0, 1.0) if not p.knocked_out else 0.0
 	soaked = move_toward(soaked, maxf(low, splash if low < splash else 0.0), delta * 0.7)
-	wet.visible = soaked > 0.01
+	heat = move_toward(heat, 0.0, delta * 1.6)
+	wet.visible = soaked > 0.01 or heat > 0.01
 	if wet.visible:
 		wet.material.set_shader_parameter("much", soaked)
+		wet.material.set_shader_parameter("heat", heat)
 		wet.material.set_shader_parameter("clock", clock)
 		wet.material.set_shader_parameter("shape", paper.size.x / paper.size.y)
 	paper.queue_redraw()
 
 func paint() -> void:
-	if hud.open or me.is_empty() or game.main.player.flight:
+	if hud.bags.on() or me.is_empty() or game.main.player.flight:
 		return
 	var eye := get_viewport().get_camera_3d()
 	if not eye:
@@ -191,9 +218,17 @@ func paint() -> void:
 		arc(paper.size / 2.0, eye, a)
 	if MODES_WITH_FRIENDS.has(game.mode):
 		friends(eye)
+	plate = Rect2()
 	if shown > 0.0:
 		var see := minf(minf(shown * 2.0, (full - shown) * 4.0), 1.0)
 		var at := Vector2(paper.size.x / 2.0, paper.size.y * 0.20)
+		if watch:  # under the plate at the top
+			at.y = maxf(at.y, watch.plate.get_global_rect().end.y + 46.0)
+		var wide := maxf(hud.font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 30).x, hud.font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x) + 44.0
+		if hud.feed and not watch:  # beside the list of knockouts, not on it
+			at.x = minf(at.x, hud.feed_left() - 14.0 - wide / 2.0)
+		plate = Rect2(at.x - wide / 2.0, at.y - 34.0, wide, 74.0)
+		paper.draw_rect(Rect2(at.x - wide / 2.0, at.y - 34.0, wide, 74.0 if line else 48.0), Color(Hud.INK, 0.5 * see))
 		words(at, title, 30, Color(tone, see), 1)
 		if line:
 			words(at + Vector2(0, 28), line, 17, Color(Hud.SAND, see * 0.92), 1)
@@ -202,6 +237,7 @@ const MODES_WITH_FRIENDS := ["duo", "trio"]
 
 func words(at: Vector2, text: String, size: int, color := Hud.SAND, align := 0) -> void:
 	at.x -= hud.font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x * align / 2.0
+	Hud.noted(hud.font, at, text, size, color.a)
 	paper.draw_string_outline(hud.font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 6, Color(Hud.INK, 0.75 * color.a))
 	paper.draw_string(hud.font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, color)
 
@@ -270,12 +306,19 @@ func tag(eye: Camera3D, f: Dictionary) -> void:
 		if absf(t.x - at.x) < 150.0 and absf(t.y - at.y) < 34.0:
 			at.y = t.y - 40.0
 	tags.append(at)
+	if taken(at, Vector2(110, 44)):
+		return
 	words(at + Vector2(0, -10), f.name, 14, f.color.lerp(Color.WHITE, 0.25), 1)
 	var r := Rect2(at + Vector2(-24, -5), Vector2(48, 5))
 	paper.draw_rect(r.grow(1), Color(Hud.INK, 0.6))
 	paper.draw_rect(Rect2(r.position, Vector2(48.0 * f.player.health / 100.0, 5)), f.color)
 	if far > 25.0:
 		words(at + Vector2(0, 15), "%d m" % far, 12, Color(Hud.SAND, 0.8), 1)
+
+func taken(at: Vector2, size: Vector2) -> bool:
+	## Something else is drawn there: the map, the bars, the hot bar.
+	var r := Rect2(at - size / 2.0, size)
+	return hud.fixed().any(func(f): return f.intersects(r))
 
 func mark(eye: Camera3D, spot: Vector3, kind: String, color: Color, text: String) -> void:
 	## A picture that stays on the screen and shows the way.
@@ -284,6 +327,9 @@ func mark(eye: Camera3D, spot: Vector3, kind: String, color: Color, text: String
 	if eye.is_position_behind(spot):  # behind you: at the bottom, on the right side
 		at = Vector2(paper.size.x - at.x, area.end.y + 999.0)
 	at = at.clamp(area.position, area.end - Vector2(0, 170))
+	for f: Rect2 in hud.fixed():  # next to the map and the bars, not on them
+		if f.intersects(Rect2(at - Vector2(60, 24), Vector2(120, 64))):
+			at.x = f.end.x + 64.0 if f.get_center().x < paper.size.x / 2.0 else f.position.x - 64.0
 	paper.draw_circle(at, 17, Color(Hud.INK, 0.6))
 	paper.draw_arc(at, 17, 0, TAU, 32, color, 2.5, true)
 	symbol(at, kind, color, 1.0)
@@ -304,6 +350,10 @@ func symbol(at: Vector2, kind: String, color: Color, big: float, on: Control = n
 			for i in 4:
 				var y := -7.0 + i * 5.0
 				on.draw_arc(at + Vector2((i % 2) * 2.0 - 1.0, y) * big, (9.0 - i * 2.0) * big, 0.25, PI - 0.25, 10, Color(color, see), 2.2, true)
+		"fist":
+			on.draw_colored_polygon(PackedVector2Array([at + Vector2(-8, -5) * big, at + Vector2(6, -6) * big, at + Vector2(8, 0) * big, at + Vector2(6, 6) * big, at + Vector2(-8, 5) * big]), Color(color, see))
+			for i in 3:
+				on.draw_line(at + Vector2(1, -2.5 + i * 3.0) * big, at + Vector2(7, -2.5 + i * 3.0) * big, Color(Hud.INK, 0.7 * see), 1.4)
 		_:  # a flame
 			var p := PackedVector2Array()
 			for q in [[0, -11], [4, -4], [7, 1], [6, 7], [0, 10], [-6, 7], [-7, 1], [-3, -2]]:

@@ -22,7 +22,7 @@ func run(check_: Node) -> void:
 	var spot := Vector3(40, check.main.map.height(40, 9) + 0.1, 9)
 	var only := OS.get_environment("ROWS")
 	for one in [["run", 16, run_stop], ["turn", 14, turn], ["jump", 16, jump], ["punch", 11, act.bind("p/punch", 0.5, 1.3)], ["throw", 11, act.bind("throw", 0.55, 1.6)],
-			["hit", 10, hurt], ["gun", 16, shoot], ["swap", 10, swap], ["idle", 14, idle], ["search", 16, search], ["high", 16, high], ["slow", 14, slow], ["vase", 9, vase], ["fall", 16, fall], ["dance", 16, dance], ["look", 16, looks], ["slope", 10, slope], ["tired", 12, tired], ["heavy", 12, heavy]]:
+			["hit", 10, hurt], ["gun", 16, shoot], ["swap", 10, swap], ["idle", 14, idle], ["search", 16, search], ["high", 16, high], ["slow", 14, slow], ["vase", 9, vase], ["fall", 16, fall], ["dance", 16, dance], ["look", 16, looks], ["slope", 10, slope], ["tired", 12, tired], ["heavy", 12, heavy], ["slide", 16, slide], ["slidegun", 16, slide], ["well", 16, refill.bind("well")], ["pond", 16, refill.bind("pond")], ["round", 16, round_], ["leap", 16, leap], ["blown", 14, blown], ["hook", 11, act.bind("n/hook", 0.45, 1.0)], ["raw_slide", 12, raw.bind("n/slide")], ["raw_leap", 16, raw.bind("n/leap")], ["raw_crouch", 6, raw.bind("n/crouch")]]:
 		if only and not one[0] in only.split(","):
 			continue
 		p.auto = Vector2.ZERO
@@ -65,9 +65,9 @@ func film(what: String, n: int, step: Callable) -> void:
 			last[j] = at
 		log_ += "%s %.2f, " % [p.anim.assigned_animation, p.anim.current_animation_position if p.anim.is_playing() else -1.0]
 		var mid := p.global_position + Vector3(0, 1.15, 0)
-		if what in ["jump", "high"]:
+		if what in ["jump", "high", "leap"]:
 			mid.y = check.main.map.height(mid.x, mid.z) + 1.7
-		var off := Vector3(1.6, 0.25, -5.6) if what in ["jump", "high"] else Vector3(1.4, 0.2, -4.9)
+		var off := Vector3(1.6, 0.25, -5.6) if what in ["jump", "high", "leap"] else Vector3(1.4, 0.2, -4.9)
 		if what in ["dance", "look", "tired", "fall"]:
 			off = Vector3(-4.6, 0.3, -1.9)
 		if what == "look":
@@ -100,6 +100,40 @@ func jump(i: int) -> void:
 func act(i: int, what: String, time: float, speed: float) -> void:
 	if i == 1:
 		p.act_out(what, time, speed)
+
+func slide(i: int) -> void:
+	if i == 0 and OS.get_environment("GUN") != "":
+		p.carry(["ak"])
+	p.auto = Vector2(1, 0) * 2.0
+	if i == 3:
+		p.dive = true
+
+func refill(i: int, what: String) -> void:
+	if i == 0:
+		p.carry(["ak:gold"])
+		p.bag[0].n = 0.0
+	if i > 1 and i < 12:
+		var ahead := Vector3(sin(p.facing), 0, cos(p.facing))
+		p.at_the_water(1.0 / 60.0, p.global_position + ahead * 1.5 + Vector3.UP * (0.9 if what == "well" else -0.3))
+		p.filling = 0.2
+
+func leap(i: int) -> void:
+	p.auto = Vector2(-1, 0) * 2.0
+	p.hop = i == 3
+
+func blown(i: int) -> void:
+	if i == 1:
+		p.feel("push", Vector3(-9, 3, 0))
+
+func raw(i: int, what: String) -> void:
+	## Only the animation, nothing on top.
+	p.still = true
+	p.mood = what
+
+func round_(i: int) -> void:
+	## The mouse goes all the way round while he stands.
+	p.listens = true
+	p.pivot.rotation.y += 0.42
 
 func hurt(i: int) -> void:
 	if i == 1 or i == 6:

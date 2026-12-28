@@ -18,11 +18,11 @@ func run(check: Node) -> void:
 	var spots := []
 	var seen := {}
 	for i in map.houses.size():
-		var kind: String = ["house", "stairs house", "hut"][map.houses[i][2]]
+		var kind: String = ["house", "stairs house", "hut", "mud hut", "shack", "long house"][map.houses[i][2]]
 		if not seen.has(kind):
 			seen[kind] = true
 			var base := map.turned(map.spot(Vector2(map.houses[i][0], map.houses[i][1])), atan2(-map.houses[i][0], -map.houses[i][1]))
-			for at in [[0, 0], [2.0, -1.0], [-1.7, 1.9], [0, 1.9]] if kind != "hut" else [[0, 0], [1.5, 0.6], [-1.0, 1.2], [0, 1.9]]:
+			for at in [[0, 0], [2.0, -1.0], [-1.7, 1.9], [0, 1.9]] if not kind in ["hut", "mud hut"] else [[0, 0], [1.5, 0.6], [-1.0, 1.2], [0, 1.9]]:
 				spots.append([kind, base * Vector3(at[0], 0.15, at[1])])
 	for s in map.sites:
 		if seen.has(s[2]):

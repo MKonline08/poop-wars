@@ -94,9 +94,10 @@ func solo() -> void:
 	put(a.player, open)
 	put(b.player, open + Vector3(0, 0, 8))
 	await check.ticks(20)
-	main.water.shoot("ak", b.player.global_position + Vector3.UP * 1.3, Vector3(0, 0.02, -1).normalized(), b.player)
+	var chest: Vector3 = a.player.global_position + Vector3.UP * 1.3
+	main.water.shoot("ak", chest + Vector3(0, 0, 7), Vector3.FORWARD, b.player)
 	await check.ticks(20)
-	ok("a real AK shot takes 14", absf(a.player.health - 86.0) < 0.1, a.player.health)
+	ok("a real AK shot takes 14, or 11.9 on an arm", minf(absf(a.player.health - 86.0), absf(a.player.health - 88.1)) < 0.1, a.player.health)
 	b.player.health = 100.0
 	main.water.shoot("rocket", b.player.global_position + Vector3(0, 1.3, -0.8), Vector3.DOWN, b.player)
 	await check.ticks(20)
@@ -135,7 +136,7 @@ func solo() -> void:
 		put(p, at)
 		dress(p, "leather")
 		p.outfit.helmet = "trash"
-		p.carry(["ak", "rocket", "banana", "sambusa", "uzi:gold"])
+		p.carry(["ak", "rocket", "hotdog", "burger", "uzi:gold"])
 		p.bag[2].n = 4.0
 		p.bag[0].n = 17.0
 		await check.ticks(25)
@@ -153,7 +154,7 @@ func solo() -> void:
 			var r: Dictionary = main.powers.ray(f.at + Vector3.UP * 0.6, g.pos + Vector3.UP * 0.25)
 			if r and r.position.distance_to(g.pos) > 0.45:
 				hidden += 1
-		ok("loot: 5 slots, 5 pieces", things.size() == 10 and "ak 17" in kinds and "banana 4" in kinds and "trash_helmet 1" in kinds, kinds)
+		ok("loot: 5 slots, 5 pieces", things.size() == 10 and "ak 17" in kinds and "hotdog 4" in kinds and "trash_helmet 1" in kinds, kinds)
 		ok("rare guns stay rare on the floor", things.filter(func(g): return main.game.label(g) == "Gold Uzi" and g.tier == "gold").size() == 1)
 		ok("loot spread out, nothing behind a wall", tight > 0.25 and hidden == 0, ["closest %.2f" % tight, "hidden %d" % hidden])
 	# armor on the floor
@@ -162,8 +163,7 @@ func solo() -> void:
 	put(me, helmet.pos + Vector3.UP * 0.1)
 	await check.ticks(3)
 	main.pick_up(helmet)
-	ok("armor from the floor is put on, the old one stays", me.outfit.helmet == "trash" and main.lying[-1].kind == "sticks_helmet")
-	ok("worse armor is not offered", not game.can_take(main.lying[-1], me))
+	ok("armor from the floor goes into the backpack, not onto me", me.outfit.helmet == "sticks" and me.pack.any(func(i): return i.get("tier", "") == "trash" and i.get("slot", "") == "helmet") and not helmet in main.lying, me.pack)
 	ok("solo: no vases at all", not main.lying.any(func(g): return g.kind == "vase") and game.fighters.all(func(f): return f.vase.is_empty()))
 	# the end
 	for f in game.alive().slice(1):
@@ -196,10 +196,22 @@ func duo() -> void:
 	var fire: Vector2 = main.map.fires[0]
 	var vase: Dictionary = game.fighters[0].vase
 	ok("he can take my vase, a foe can not", game.can_take(vase, friend.player) and not game.can_take(vase, foe.player))
+	put(foe.player, vase.pos + Vector3.UP * 0.1)
+	await check.ticks(5)
+	ok("a foe who stands on it finds no vase", main.near_thing(foe.player).get("kind", "") != "vase")
+	main.pick_up(vase, foe.player)
+	ok("and can not take it by force", vase in main.lying and game.carrier(game.fighters[0]) == null)
+	var lay: Vector3 = vase.pos
+	put(foe.player, vase.pos + Vector3(5, 0.1, 0))
+	foe.player.magnet = 1.0
+	await check.ticks(40)
+	ok("his magnet does not move it either", vase.pos.distance_to(lay) < 0.2, vase.pos.distance_to(lay))
+	foe.player.magnet = 0.0
+	put(foe.player, vase.pos + Vector3(40, 3, 0))
 	put(friend.player, vase.pos + Vector3.UP * 0.1)
 	await check.ticks(5)
 	ok("the vase is the thing at his feet", main.near_thing(friend.player).kind == "vase")
-	friend.player.carry(["ak", "banana"])
+	friend.player.carry(["ak", "hotdog"])
 	main.pick_up(vase, friend.player)
 	ok("it is in his hot bar and in his hands", friend.player.thing() == "vase" and game.carrier(game.fighters[0]) == friend.player, check_bag(friend.player))
 	ok("away from a fire nothing happens", not game.throw_in(friend.player))

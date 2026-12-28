@@ -58,7 +58,11 @@ func stands(p: Player) -> String:
 	if at.y < main.map.height(at.x, at.z) - 0.6:
 		return "under the ground"
 	if not flight_room(p, at):
-		return "stuck"
+		var ways := []
+		for up: float in [0.45, 0.8, 1.1, 1.4]:  # how high he has to get to be free
+			ways.append(range(8).filter(func(i): return not p.test_move(Transform3D(Basis.IDENTITY, at + Vector3.UP * up), Vector3.BACK.rotated(Vector3.UP, TAU * i / 8.0) * 1.5)).size())
+		var hit: Dictionary = main.powers.ray(at + Vector3.UP * 0.5, at + Vector3.DOWN * 0.6, [p])
+		return "stuck, ways out %s on %s" % [ways, hit.collider.get_path() if hit else "nothing"]
 	return ""
 
 func flight_room(p: Player, at: Vector3) -> bool:
@@ -71,6 +75,9 @@ func flight_room(p: Player, at: Vector3) -> bool:
 func run(on: Node) -> void:
 	check = on
 	var part: String = OS.get_cmdline_user_args()[1] if OS.get_cmdline_user_args().size() > 1 else ""
+	if part == "ledge":
+		await ledge()
+		return
 	if not part.begins_with("rain"):
 		await phases()
 		await leaving()
@@ -88,12 +95,15 @@ func phases() -> void:
 	ok("nobody can be hurt or is a target", main.game.fighters.all(func(f): return f.player.safe and not f.player.is_in_group("people") and f.player.collision_layer == 0))
 	ok("no powers in the plane", main.powers.use(me) != "")
 	ok("you hear the engines, not the wind", main.sounds.loops.plane[1] > 0.2 and main.sounds.loops.air[1] == 0.0, main.sounds.loops.plane[1])
-	var food := me.food
+	var food := me.stamina
 	await check.ticks(30)
-	ok("food and the storm wait", me.food == food and is_equal_approx(main.storm.left, Storm.WAITS[0]) and not main.game.started, [food, me.food, main.storm.left, main.game.started])
+	ok("food and the storm wait", me.stamina == food and is_equal_approx(main.storm.left, Storm.WAITS[0]) and not main.game.started, [food, me.stamina, main.storm.left, main.game.started])
 	await check.tap(KEY_SPACE)
+	await get_tree().create_timer(1.0).timeout
+	ok("Space does nothing in the film", flight.film != null and flight.state(me) == "seat")
+	flight.time = -0.2
 	await until(func(): return flight.film == null, 3.0)
-	ok("Space skips the film, and does not make him jump", flight.film == null and flight.state(me) == "seat" and flight.flyers[me].run < 0.0 and flight.camera.is_current())
+	ok("the film ends by itself, and he does not jump yet", flight.film == null and flight.state(me) == "seat" and flight.flyers[me].run < 0.0 and flight.camera.is_current())
 	await check.ticks(10)
 	main.stop()
 	var t := flight.time
@@ -190,6 +200,7 @@ func leaving() -> void:
 	flight.skip()
 	await check.ticks(5)
 	ok("a match after all that is as clean as the first", absi(get_tree().get_node_count() - nodes) < 60, [nodes, get_tree().get_node_count()])
+	print("ORPHANS ", Node.get_orphan_node_ids().map(func(i): return [instance_from_id(i).name, instance_from_id(i).get_class(), instance_from_id(i).get_script().resource_path if instance_from_id(i).get_script() else ""]))
 	ok("no orphans", Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT) <= orphans + 1, [orphans, Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT)])
 
 func rain() -> void:
@@ -204,7 +215,7 @@ func rain() -> void:
 		main.game.seat(one)
 	for p in flight.flyers:  # nobody walks away after landing
 		for c in p.get_children():
-			if c is StandIn:
+			if c is StandIn or c is Bot:
 				c.queue_free()
 	flight.start()
 	flight.film_over()
@@ -222,7 +233,12 @@ func rain() -> void:
 	for i in 40:
 		places.append(Vector2.from_angle(randf() * TAU) * sqrt(randf()) * ArenaMap.RADIUS)
 	places.append_array(high_spots())
+	var slice: String = OS.get_cmdline_user_args()[1].trim_prefix("rain") if OS.get_cmdline_user_args().size() > 1 else ""
+	if slice.is_valid_int():  # rain0 to rain3: a quarter of the places each
+		places = range(int(slice), places.size(), 4).map(func(i): return places[i])
 	fast(6.0)
+	main.storm.process_mode = Node.PROCESS_MODE_DISABLED  # it closes in while we drop them, and whoever it knocks out leaves the map
+	print("FLIGHT the storm waits, it was at ", snappedf(main.storm.radius, 1.0), " m")
 	var wrong := []
 	var slips := 0
 	var count := places.size()
@@ -247,6 +263,7 @@ func rain() -> void:
 			f.goal = Vector3(to.x, 0, to.y)
 			p.global_position = Vector3(at.x, 62.0 if now.size() % 3 else 75.0, at.y)
 			p.velocity = Vector3.DOWN * 5.0
+			p.health = 100.0
 			now.append([p, to, false])
 		flight.gone = false
 		flight.time = 1.0
@@ -256,20 +273,60 @@ func rain() -> void:
 				began -= flight.time - 1.0
 				flight.time = 1.0
 			for n in now:
+				n[0].health = 100.0  # some land in a campfire and have to wait there for the others
 				if flight.flyers[n[0]].slip != Vector3.INF and not n[2]:
 					n[2] = true
 					slips += 1
 			await get_tree().physics_frame
 		longest = maxf(longest, flight.time - began)
-		await check.ticks(10)
+		await check.ticks(150)  # the last one down needs a moment as well: time runs six times as fast here
 		for n in now:
-			var why := "never landed" if n[0].flight else stands(n[0])
+			var why := "knocked out, health %.0f, near %s" % [n[0].health, near(n[1])] if n[0].process_mode == Node.PROCESS_MODE_DISABLED else "never landed" if n[0].flight else stands(n[0])
 			if not why and not n[0].is_on_floor():
 				why = "does not stand"
+			if why.begins_with("stuck") and await wriggles(n[0]):  # narrow, but he can jump away
+				why = ""
 			if why:
 				wrong.append([why, n[1].snappedf(0.1), n[0].global_position.snappedf(0.1)])
 	ok("%d jumps on everything there is: all stand free, inside" % count, wrong.is_empty(), wrong)
 	print("FLIGHT slid off a tip ", slips, " times, longest way down ", snappedf(longest, 0.1), " s")
+
+func ledge() -> void:
+	## Two high places where somebody hung once: can he get away from there by himself?
+	await fresh("trio")
+	var p: Player = main.player
+	for at: Vector3 in [Vector3(88.5, 7.9, 100.2), Vector3(53.9, 11.4, 102.1)]:
+		p.global_position = at
+		p.velocity = Vector3.ZERO
+		await check.ticks(40)
+		print("FLIGHT ledge ", at, " he is at ", p.global_position.snappedf(0.1), " on the floor ", p.is_on_floor(), " ", stands(p))
+		ok("he gets away from there by himself", await wriggles(p))
+
+func wriggles(p: Player) -> bool:
+	## Does he get 1.5 m away when he runs and jumps?
+	var at := p.global_position
+	for i in 8:
+		p.global_position = at
+		p.velocity = Vector3.ZERO
+		await check.ticks(20)
+		p.auto = Vector2.from_angle(TAU * i / 8.0)
+		p.hop = true
+		await check.ticks(70)
+		p.hop = false
+		p.auto = Vector2.ZERO
+		if Vector2(p.global_position.x - at.x, p.global_position.z - at.z).length() > 1.5:
+			return true
+	return false
+
+func near(at: Vector2) -> String:
+	## The fire, well or animal next to a place.
+	var list := []
+	for w: Vector2 in main.map.fires:
+		list.append([w.distance_to(at), "fire"])
+	for w: Vector2 in main.map.wells:
+		list.append([w.distance_to(at), "well"])
+	list.sort_custom(func(a, b): return a[0] < b[0])
+	return "%s %.1f m" % [list[0][1], list[0][0]]
 
 func high_spots() -> Array:
 	## The highest things on the map: towers and tall trees.

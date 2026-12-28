@@ -1,11 +1,11 @@
 class_name Hud
 extends CanvasLayer
 ## Everything on the screen: small map and storm timer (top left), knockouts (top right),
-## health, food, thirst and armor (bottom left), hot bar (bottom middle), power (bottom right).
+## health, stamina, thirst and armor (bottom left), hot bar (bottom middle), power (bottom right).
 ## How many players are left is only shown in the sky.
 
-const INK := Color(0.13, 0.10, 0.08)
-const SAND := Color("efe0c0")
+const INK := Ui.INK
+const SAND := Ui.PAPER
 const MAP_R := 84.0  ## Size of the small map on the screen.
 const MAP_SEES := 62.0  ## How many metres it shows around you.
 const MAP_SPAN := ArenaMap.RADIUS * 2.0 + 40.0  ## Metres covered by the picture of the whole arena.
@@ -32,35 +32,42 @@ var note := ""
 var note_left := 0.0
 var feed := []  ## {text, gun, left}
 var paper := Control.new()
-var font := FontVariation.new()
+var font: Font
 var icons := {}
 var arena: Texture2D
 var open := false  ## The backpack screen.
-var over := -1  ## The slot under the mouse.
-var dragging := -1
-var moved := false
-var mouse_at := Vector2.ZERO
+var bags := Bags.new()  ## The screen with your armor, backpack and an open chest.
+var doll := Doll.new()
 var air: FlightHud  ## The screen in the plane and in the air, see flight.gd.
 var info: MatchHud  ## The part about the match: marks on the map, symbols.
 var watching := false  ## The player is out and looks at somebody else.
+var mark_head := false  ## That hit was on the head.
 var mark_out := 0.0  ## The mark for a knockout.
 var before := 100.0  ## The health bar runs down slowly after a hit, so you see how much it was.
 var sand := 0.0  ## How much sand is in your eyes, fades slowly.
 var stink := 0.0
+var trip := 0.0  ## Shrooms.
+var big := BigMap.new()  ## The whole map, on M.
 var loot: LootMenu  ## The window of a chest, set by the game.
 
 func _ready() -> void:
-	font.base_font = ThemeDB.fallback_font
-	font.variation_embolden = 0.7
+	font = Ui.font()
 	paper.set_anchors_preset(Control.PRESET_FULL_RECT)
 	paper.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	paper.draw.connect(paint)
 	add_child(paper)
-	for kind in Guns.ALL.keys() + Items.FOOD.keys() + ["vase"]:
+	for kind in Guns.ALL.keys() + Items.EAT.keys() + ["vase"]:
 		icons[kind] = item_icon(kind)
 	for name in Powers.ALL:
 		icons["power_" + name] = power_icon(name)
-	arena = arena_picture()
+	arena = arena_picture(768)
+	big.hud = self
+	big.picture = arena_picture(1792)
+	bags.hud = self
+	bags.p = player
+	bags.loot = loot
+	bags.doll = doll
+	add_child(doll)
 
 func say(text: String, time: float) -> void:
 	note = text
@@ -77,10 +84,14 @@ func _process(delta: float) -> void:
 	before = maxf(move_toward(before, player.health, delta * 32.0), player.health)
 	sand = move_toward(sand, 1.0 if player.blind > 0.6 else 0.0, delta * (4.0 if player.blind > 0.6 else 1.2))
 	stink = move_toward(stink, 1.0 if player.cough > 0.0 else 0.0, delta * 1.5)
+	trip = move_toward(trip, 1.0 if player.high == "shrooms" else 0.0, delta * 0.8)
 	note_left = maxf(note_left - delta, 0.0)
 	for f in feed:
 		f.left -= delta
 	feed = feed.filter(func(f): return f.left > 0.0)
+	doll.open(bags.on() and visible)
+	if doll.on:
+		doll.copy(player)
 	paper.queue_redraw()
 
 # --------------------------------------------------------- pictures, made once
@@ -115,23 +126,30 @@ func icon(item: Dictionary) -> Texture2D:
 	return icon_of(Items.key(item))
 
 func icon_of(key: String) -> Texture2D:
-	## Pictures of rare guns and armor are made the first time someone sees them.
+	## Pictures of rare guns and armor are made the first time someone sees them. Not while drawing: then some came out empty.
+	if key == "fist":
+		return null
 	if not icons.has(key):
-		icons[key] = armor_icon(key.trim_prefix("armor:")) if key.begins_with("armor:") else item_icon(key.get_slice(":", 0), key.get_slice(":", 1))
+		icons[key] = ImageTexture.create_from_image(Image.create_empty(2, 2, false, Image.FORMAT_RGBA8))
+		make_icon.call_deferred(key)
 	return icons[key]
 
+func make_icon(key: String) -> void:
+	icons[key] = armor_icon(key.trim_prefix("armor:")) if key.begins_with("armor:") else item_icon(key.get_slice(":", 0), key.get_slice(":", 1))
+
 func armor_icon(piece: String) -> Texture2D:
-	var p := photo(Vector2i(320, 128), true)
+	var p := photo(Vector2i(192, 192), true)
 	var worn: MeshInstance3D = player.body.find_child(piece, true, false)
 	var part := MeshInstance3D.new()
 	part.mesh = worn.mesh
 	for s in worn.mesh.get_surface_count():
 		part.set_surface_override_material(s, worn.get_surface_override_material(s))
+	part.custom_aabb = AABB(Vector3.ONE * -3, Vector3.ONE * 6)  # else the chest pieces count as out of sight
 	p[0].add_child(part)
 	var box := part.mesh.get_aabb()
 	if box.size.x > 0.9:  # his arms are stretched out, so one of them is enough
 		box = AABB(Vector3(0.2, box.position.y, box.position.z), Vector3(box.end.x - 0.2, box.size.y, box.size.z))
-	p[1].size = maxf(box.size.y, maxf(box.size.x, box.size.z) / 2.5) * 1.15
+	p[1].size = maxf(box.size.y, maxf(box.size.x, box.size.z)) * 1.2
 	p[1].look_at_from_position(box.get_center() + Vector3(0.9, 0.5, 2.4), box.get_center())
 	return p[0].get_texture()
 
@@ -140,8 +158,8 @@ func item_icon(kind: String, tier := "grey") -> Texture2D:
 	var model := Items.model(kind, tier)
 	p[0].add_child(model)
 	var box: AABB = Items.mesh(kind).get_aabb()
-	if kind in Items.FOOD or kind == "vase":
-		p[1].size = maxf(box.size.y, box.size.x / 2.5) * 1.15
+	if kind in Items.EAT or kind == "vase":
+		p[1].size = maxf(box.size.y, box.size.x) * 1.12  # fits in a square
 		p[1].look_at_from_position(box.get_center() + Vector3(-0.5, 0.4, 2.0), box.get_center())
 		return p[0].get_texture()
 	if kind == "rocket":
@@ -161,34 +179,61 @@ func power_icon(name: String) -> Texture2D:
 	p[1].look_at_from_position(Vector3(1.2, 2.02, -4), Vector3(0, 1.70, -0.1))
 	return p[0].get_texture()
 
-func arena_picture() -> Texture2D:
-	var p := photo(Vector2i(768, 768), false)
+func arena_picture(size: int) -> Texture2D:
+	var p := photo(Vector2i(size, size), false)
 	p[1].size = MAP_SPAN
 	p[1].far = 400.0
 	p[1].transform = Transform3D(Basis(Vector3.RIGHT, -PI / 2), Vector3(0, 200, 0))
 	return p[0].get_texture()
 
 # ------------------------------------------------------------- drawing helpers
+static var seen_words = null  ## The tests put a list here, to find words that lie on top of each other.
+
+static func noted(font_: Font, at: Vector2, text: String, size: int, see := 1.0) -> void:
+	if seen_words != null and see > 0.05 and text:
+		var wide := font_.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+		seen_words.append([Rect2(at.x, at.y - size * 0.78, wide, size * 0.95), text])
+
 func write(at: Vector2, text: String, size: int, color := SAND, align := 0) -> void:
 	## align: 0 from the left, 1 centred, 2 up to the right.
 	var wide := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	at.x -= wide * align / 2.0
+	noted(font, at, text, size, color.a)
 	paper.draw_string_outline(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 5, Color(INK, 0.75 * color.a))
 	paper.draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, color)
 
-func panel(r: Rect2, strength := 0.42, edge := Color(SAND, 0.22), cut := 9.0) -> void:
-	## A see-through plate with cut corners.
-	var a := r.position
-	var b := r.end
-	var p := PackedVector2Array([Vector2(a.x + cut, a.y), Vector2(b.x, a.y), Vector2(b.x, b.y - cut), Vector2(b.x - cut, b.y), Vector2(a.x, b.y), Vector2(a.x, a.y + cut)])
-	paper.draw_colored_polygon(p, Color(INK, strength))
-	p.append(p[0])
-	paper.draw_polyline(p, edge, 1.5, true)
+func para(at: Vector2, text: String, wide: float, size: int, lines: int, color: Color) -> void:
+	## A few lines of text.
+	var tall := minf(font.get_multiline_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, wide, size).y, lines * font.get_height(size))
+	if seen_words != null:
+		seen_words.append([Rect2(at.x, at.y - size * 0.78, wide, tall - 4.0), text])
+	paper.draw_multiline_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, wide, size, lines, color)
+
+func feed_left() -> float:
+	## Where the list of knockouts begins.
+	var wide := 0.0
+	for f in feed:
+		wide = maxf(wide, font.get_string_size(f.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 84.0)
+	return paper.size.x - 24.0 - wide
+
+func fixed() -> Array:
+	## The places on the screen that are taken: map, health with the team above it, hot bar, power, knockouts.
+	var a := paper.size
+	var out := [Rect2(14, 14, MAP_R * 2.0 + 20.0, MAP_R * 2.0 + 50.0), Rect2(14, a.y - 250.0, 326, 250), Rect2(a.x / 2.0 - 270.0, a.y - 215.0, 540, 215), Rect2(a.x - 180.0, a.y - 160.0, 180, 160)]
+	if feed:
+		out.append(Rect2(feed_left(), 14, a.x - feed_left(), feed.size() * 36.0 + 10.0))
+	return out
+
+func panel(r: Rect2, strength := 0.5, line := Color.TRANSPARENT) -> void:
+	## A see-through plate, with a line of colour on top when it gets one.
+	paper.draw_rect(r, Color(INK, strength))
+	if line.a > 0.0:
+		paper.draw_rect(Rect2(r.position, Vector2(r.size.x, 3)), line)
 
 func key(at: Vector2, label: String) -> float:
 	## A keyboard key. Returns how wide it is.
 	var wide := maxf(font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 16.0, 28.0)
-	paper.draw_rect(Rect2(at + Vector2(0, 3), Vector2(wide, 27)), Color(INK, 0.8))
+	noted(font, at + Vector2(8, 19), label, 16)
 	paper.draw_rect(Rect2(at, Vector2(wide, 26)), SAND)
 	paper.draw_string(font, at + Vector2(wide / 2.0 - font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x / 2.0, 19), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, INK)
 	return wide
@@ -200,41 +245,46 @@ func drop(at: Vector2, r: float, color: Color) -> void:
 		p.append(at + Vector2(cos(a), sin(a)) * r)
 	paper.draw_colored_polygon(p, color)
 
-func bar(at: Vector2, label: String, part: float, color: Color) -> void:
-	write(at + Vector2(0, 12), label, 14)
-	var r := Rect2(at + Vector2(62, 1), Vector2(142, 13))
-	paper.draw_rect(r, Color(INK, 0.55))
-	paper.draw_rect(Rect2(r.position + Vector2(2, 2), Vector2((r.size.x - 4) * clampf(part, 0, 1), r.size.y - 4)), color)
-	for i in range(1, 4):
-		var x := r.position.x + r.size.x * i / 4.0
-		paper.draw_line(Vector2(x, r.position.y + 2), Vector2(x, r.end.y - 2), Color(INK, 0.35), 1.0)
+func bar(r: Rect2, part: float, color: Color) -> void:
+	paper.draw_rect(r.grow(1.0), Color(INK, 0.7))
+	paper.draw_rect(r, Color(1, 1, 1, 0.13))
+	paper.draw_rect(Rect2(r.position, Vector2(r.size.x * clampf(part, 0, 1), r.size.y)), color)
+	paper.draw_rect(Rect2(r.position, Vector2(r.size.x * clampf(part, 0, 1), minf(r.size.y * 0.35, 5.0))), Color(1, 1, 1, 0.16))
 
 # ------------------------------------------------------------------ the screen
 func paint() -> void:
 	var area := paper.size
+	if info:
+		info.paper.visible = not big.on
+	if big.on:
+		big.paint()
+		return
 	if air and air.paint(self):
 		return
 	if stink > 0.0:
 		paper.draw_rect(Rect2(Vector2.ZERO, area), Color(0.55, 0.68, 0.2, 0.22 * stink))
+	if trip > 0.0:  # strange colours drift over everything
+		var t := player.clock * 0.9
+		var c := func(k: float) -> Color: return Color.from_hsv(fposmod(t * 0.13 + k, 1.0), 0.75, 1.0, 0.20 * trip)
+		paper.draw_polygon(PackedVector2Array([Vector2.ZERO, Vector2(area.x, 0), area, Vector2(0, area.y)]), PackedColorArray([c.call(0.0), c.call(0.28), c.call(0.55), c.call(0.8)]))
 	if sand > 0.0:
 		paper.draw_rect(Rect2(Vector2.ZERO, area), Color(0.80, 0.68, 0.48, 0.93 * sand))
 	if player.scope > 0.4 and not watching:
 		scope_view(area, smoothstep(0.45, 0.85, player.scope))
 	elif player.gun() and not open and not watching and not loot.on():
 		crosshair(area / 2.0)
-	if not open:
+	if not bags.on():
 		hit_mark(area / 2.0)
+		if player.gun() and not watching:
+			reload_mark(area / 2.0)
+	if bags.on():  # the window has the screen for itself
+		bags.paint()
+		return
 	small_map(Vector2(24 + MAP_R, 24 + MAP_R))
 	knockouts(area)
 	health(Vector2(24, area.y - 146))
 	hot_bar(Vector2(area.x / 2.0, area.y - 24))
 	power(Vector2(area.x - 76, area.y - 78))
-	if open:
-		backpack(area)
-		return
-	if loot.on():
-		loot.paint()
-		return
 	if prompt:
 		var parts := prompt.split(": ", true, 1)
 		var wide := font.get_string_size(parts[0] + parts[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x + 40.0
@@ -277,6 +327,17 @@ func crosshair(c: Vector2) -> void:
 	for d in sides:
 		paper.draw_line(c + d * gap, c + d * (gap + 6), Color.WHITE, 2.0)
 
+func reload_mark(c: Vector2) -> void:
+	## A ring that fills while he reloads, or the key when the gun is nearly empty.
+	if player.reloading > 0.0:
+		paper.draw_arc(c, 24.0, 0, TAU, 40, Color(INK, 0.55), 6.0, true)
+		paper.draw_arc(c, 24.0, -PI / 2, -PI / 2 + TAU * (1.0 - player.reloading / Guns.RELOAD[player.gun()]), 40, Color("8fdcff"), 3.5, true)
+		return
+	if player.real and player.can_reload() and Guns.loaded(player.bag[player.slot]) <= Guns.CLIP[player.gun()] * 0.25 and player.wait < 0.6:
+		var wide := font.get_string_size("reload", HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 38.0
+		var k := key(c + Vector2(-wide / 2.0, 42), Settings.label("reload"))
+		write(c + Vector2(-wide / 2.0 + k + 8.0, 61), "reload", 15)
+
 func hit_mark(c: Vector2) -> void:
 	## You hit something: a blue cross. You knocked somebody out: a bigger one in gold with a ring.
 	var out := minf(mark_out / 0.5, 1.0)
@@ -285,7 +346,7 @@ func hit_mark(c: Vector2) -> void:
 		return
 	var a := lerpf(9.0, 12.0, out)
 	var b := lerpf(18.0, 27.0, out)
-	var color := Color("8fdcff").lerp(Color("ffc93c"), 1.0 if out > 0.0 else 0.0)
+	var color := Color("ffc93c") if out > 0.0 else Color("ff5a48") if mark_head else Color("8fdcff")
 	for wide in [[lerpf(5.5, 7.5, out), Color(INK, 0.7 * see)], [lerpf(3.0, 4.0, out), Color(color, see)]]:
 		for d: Vector2 in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
 			paper.draw_line(c + d * a * 0.72, c + d * b * 0.72, wide[1], wide[0], true)
@@ -306,12 +367,21 @@ func small_map(c: Vector2) -> void:
 	for h in map.houses:
 		var p: Vector2 = spot.call(Vector2(h[0], h[1]))
 		if p.length() < MAP_R - 7:
-			if h[2] == 2:  # dome huts are round
+			if h[2] in [2, 3]:  # huts are round
 				paper.draw_circle(c + p, 6.0, INK)
 				paper.draw_circle(c + p, 4.5, Color("d9c07e"))
 			else:
 				paper.draw_rect(Rect2(c + p - Vector2(6, 6), Vector2(12, 12)), INK)
 				paper.draw_rect(Rect2(c + p - Vector2(4.5, 4.5), Vector2(9, 9)), Color("f3ead6"))
+	for b in map.blocks:  # the town
+		var p: Vector2 = spot.call(Vector2(b[0], b[1]))
+		if p.length() < MAP_R - 9:
+			for k in 2:
+				var far := Vector2(b[2], b[3]) / MAP_SEES * MAP_R - Vector2.ONE * k * 1.5
+				var box := PackedVector2Array()
+				for q in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+					box.append(c + p + (q * far).rotated(-b[4]))
+				paper.draw_colored_polygon(box, Color("f3ead6") if k else INK)
 	for s in map.sites:
 		var p: Vector2 = spot.call(Vector2(s[0], s[1]))
 		if p.length() < MAP_R - 9:
@@ -343,6 +413,7 @@ func small_map(c: Vector2) -> void:
 	write(c + Vector2(0, -MAP_R + 16), "N", 14, SAND, 1)
 	# see-through timer under the map
 	write(c + Vector2(0, MAP_R + 28), storm.label(), 17, Color(SAND, 0.78), 1)
+	key(c + Vector2(MAP_R * 0.62, MAP_R * 0.62), Settings.label("map"))
 
 func site_mark(at: Vector2, s: Array) -> void:
 	## The bigger buildings: a turned box in their own color and size, the tower a ring, the fort with its yard.
@@ -369,7 +440,7 @@ func knockouts(area: Vector2) -> void:
 		var see := minf(f.left, 1.0)
 		var wide := font.get_string_size(f.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 84.0
 		var r := Rect2(Vector2(area.x - 24 - wide, 24 + i * 36), Vector2(wide, 30))
-		panel(r, 0.42 * see, Color(SAND, 0.22 * see), 7.0)
+		panel(r, 0.55 * see)
 		if not icons.has(f.gun) and not f.gun.get_slice(":", 0) in Guns.ALL:
 			if info:
 				info.symbol(r.position + Vector2(40, 15), f.gun, Color("f39a4a") if f.gun == "back" else Color("d9b98a"), 0.95, paper, see)
@@ -390,16 +461,28 @@ func figure(at: Vector2, big: float) -> void:
 			paper.draw_polyline(p, Color(INK, 0.6), 1.5, true)
 
 func health(at: Vector2) -> void:
-	panel(Rect2(at, Vector2(306, 122)))
-	figure(at + Vector2(12, 7), 0.95)
-	var x := at + Vector2(88, 0)
-	var low := Color("d9574a")
-	bar(x + Vector2(0, 18), "Health", player.health / 100.0, Color("6fbf5a") if player.health > 30.0 else low)
+	## Health big, with its number. Stamina and thirst are thin bars with a small sign.
+	figure(at + Vector2(0, 8), 0.95)
+	var x := at + Vector2(76, 30)
+	var low := Color("e5483c")
+	var good := Color("5fd068") if player.health > 30.0 else low
+	write(x + Vector2(0, 14), str(ceili(player.health)), 34)
+	var who: String = info.game.fighter_of(player).get("name", "") if info else ""
+	if who:
+		write(x + Vector2(76, 14), who, 17, Color(SAND, 0.95))
+	var big := Rect2(x + Vector2(0, 24), Vector2(230, 16))
+	bar(big, player.health / 100.0, good)
 	if before > player.health + 0.3:  # what the last hit took
-		var from := 138.0 * player.health / 100.0
-		paper.draw_rect(Rect2(x + Vector2(64 + from, 21), Vector2(138.0 * before / 100.0 - from, 9)), Color("fff0d0", 0.85))
-	bar(x + Vector2(0, 52), "Food", player.food / 100.0, Color("d9a95c") if player.food >= 20.0 else low)
-	bar(x + Vector2(0, 86), "Thirst", player.thirst / 100.0, Color("4fa9dc") if player.thirst >= 20.0 else low)
+		paper.draw_rect(Rect2(big.position + Vector2(2.3 * player.health, 0), Vector2(2.3 * (before - player.health), 16)), Color("fff0d0", 0.85))
+	var gold := low if player.tired else Color("fff0a8") if player.fed > 0.0 else Ui.GOLD
+	var bolt := PackedVector2Array()
+	for q in [[7, 0], [1, 8], [5, 8], [3, 14], [10, 5], [6, 5]]:
+		bolt.append(x + Vector2(q[0], 47 + q[1]))
+	paper.draw_colored_polygon(bolt, gold)
+	bar(Rect2(x + Vector2(18, 51), Vector2(212, 7)), player.stamina / 100.0, gold)
+	var blue := Color("4fb4ee") if player.thirst >= 20.0 else low
+	drop(x + Vector2(5.5, 74), 4.6, blue)
+	bar(Rect2(x + Vector2(18, 69), Vector2(212, 7)), player.thirst / 100.0, blue)
 
 
 func hot_bar(bottom: Vector2) -> void:
@@ -409,7 +492,7 @@ func hot_bar(bottom: Vector2) -> void:
 		if here:
 			r.position.y -= 8
 		tile(r, i, here)
-		if here and player.thing() and not open:
+		if here and player.thing():
 			write(Vector2(bottom.x, bottom.y - TILE.y - 18), Items.label(player.thing(), player.tier()), 15, color_of(player.bag[i]), 1)
 
 const TILE := Vector2(94, 76)
@@ -426,26 +509,29 @@ static func color_of(item: Dictionary) -> Color:
 static func gun_words(item: Dictionary) -> String:
 	var g := Guns.stats(item.kind, Items.tier(item))
 	var streams: String = "%d x " % g.pellets if g.has("pellets") else ""
-	return "%s%d damage, %s a second, %d shots" % [streams, roundi(g.soak), str(snappedf(g.rate, 0.1)).trim_suffix(".0"), g.shots]
+	return "%s%d damage, %s a second, %d shots, %d before a reload" % [streams, roundi(g.soak), str(snappedf(g.rate, 0.1)).trim_suffix(".0"), g.shots, Guns.CLIP[item.kind]]
 
 func tile(r: Rect2, i: int, here: bool) -> void:
 	## One slot with what is in it.
 	var item: Dictionary = player.bag[i]
 	var kind: String = item.get("kind", "")
-	var lit := here or over == i
+	var lit := here
 	var see := 1.0 if lit else 0.7
-	if open and dragging == i and moved:
-		see = 0.25
 	var color := color_of(item)
-	panel(r, 0.55 if lit else 0.30, Color(color, 0.95 if lit else 0.3))
-	if kind in Guns.ALL and Items.tier(item) != "grey":  # rare ones stand out
-		paper.draw_rect(Rect2(r.position + Vector2(2, r.size.y - 3), Vector2(r.size.x - 11, 3)), Color(color, 0.9 * see))
+	panel(r, 0.62 if lit else 0.42)
+	if kind:  # its colour glows from below
+		var none := Color(color, 0.0)
+		var low := Color(color, 0.42 * see)
+		paper.draw_polygon(PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]), PackedColorArray([none, none, low, low]))
+		paper.draw_rect(Rect2(r.position + Vector2(0, r.size.y - 3), Vector2(r.size.x, 3)), Color(color, see))
+	if lit:
+		paper.draw_rect(r.grow(1.5), SAND, false, 3.0)
 	if kind:
 		picture(r, item, see)
 	if kind in Guns.ALL:  # the water in this gun
-		var full: int = Guns.ALL[kind].shots
-		var some: float = item.n / full
-		write(r.position + Vector2(r.size.x - 8, 62), "%d / %d" % [item.n, full], 13, Color(SAND if some > 0.2 else Color("f0a05a"), see), 2)
+		var ready_ := Guns.loaded(item)
+		var some: float = ready_ / Guns.CLIP[kind]
+		write(r.position + Vector2(r.size.x - 8, 62), "%d / %d" % [ready_, item.n - ready_], 13, Color(SAND if some > 0.2 else Color("f0a05a"), see), 2)
 		var tube := Rect2(r.position + Vector2(8, 66), Vector2(r.size.x - 16, 5))
 		paper.draw_rect(tube, Color(INK, 0.6))
 		paper.draw_rect(Rect2(tube.position, Vector2(tube.size.x * some, 5)), Color(Color("4fa9dc") if some > 0.2 else Color("e08a3c"), see))
@@ -453,7 +539,8 @@ func tile(r: Rect2, i: int, here: bool) -> void:
 		var who: String = info.game.fighter(int(item.n)).get("name", "") if info else ""
 		write(r.position + Vector2(r.size.x / 2.0, 70), who.get_slice(" ", 0), 13, Color(SAND, see), 1)
 	elif kind:
-		write(r.position + Vector2(r.size.x - 8, 66), "x%d" % item.n, 14, Color(SAND, see), 2)
+		if item.n > 1.0:
+			write(r.position + Vector2(r.size.x - 8, 66), "x%d" % item.n, 14, Color(SAND, see), 2)
 		if here and player.eating > 0.0:
 			paper.draw_rect(Rect2(r.position + Vector2(8, 66), Vector2((r.size.x - 44) * (1.0 - player.eating / Player.EATING), 5)), color)
 	write(r.position + Vector2(9, 18), str(i + 1), 14, Color(SAND, see if kind else 0.45))
@@ -461,101 +548,15 @@ func tile(r: Rect2, i: int, here: bool) -> void:
 func picture(r: Rect2, item: Dictionary, see: float) -> void:
 	var is_gun: bool = item.kind in Guns.ALL
 	var wide := 88.0 if is_gun else 100.0
-	paper.draw_texture_rect(icon(item), Rect2(r.position + Vector2((r.size.x - wide) / 2.0, 14 if is_gun else 9), Vector2(wide, wide * 0.4)), false, Color(1, 1, 1, see))
-
-# ---------------------------------------------------------------- the backpack
-func pack() -> Rect2:
-	return Rect2(paper.size / 2.0 - Vector2(375, 222), Vector2(750, 356))
-
-func pack_slot(i: int) -> Rect2:
-	return Rect2(pack().position + Vector2(222 + i * (TILE.x + 8.0), 62), TILE)
-
-func slot_at(at: Vector2) -> int:
-	## The slot under this point, in the backpack or in the hot bar below it.
-	for i in player.bag.size():
-		if pack_slot(i).grow(4).has_point(at) or bar_slot(i).grow(4).has_point(at):
-			return i
-	return -1
-
-func mouse(event: InputEventMouse) -> Array:
-	## Moves things round. Returns [slot, all of it] when something must be dropped.
-	mouse_at = event.position
-	over = slot_at(mouse_at)
-	if event is InputEventMouseMotion:
-		moved = moved or event.relative.length() > 0.0
-	elif event is InputEventMouseButton:
-		if event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
-			moved = false
-			dragging = over if over >= 0 and player.bag[over] else -1
-		elif event.button_index == MOUSE_BUTTON_LEFT and dragging >= 0:
-			var from := dragging
-			dragging = -1
-			if over == from:
-				player.select(from)
-			elif over >= 0:
-				player.move(from, over)
-			elif not pack().has_point(mouse_at):
-				return [from, true]
-		elif event.button_index == MOUSE_BUTTON_RIGHT and event.pressed and over >= 0 and dragging < 0:
-			return [over, false]
-	return []
-
-func backpack(area: Vector2) -> void:
-	var r := pack()
-	paper.draw_rect(Rect2(Vector2.ZERO, area), Color(INK, 0.35))
-	hot_bar(Vector2(area.x / 2.0, area.y - 24))
-	panel(r, 0.86, Color(SAND, 0.5), 14.0)
-	var a := r.position
-	write(a + Vector2(28, 38), "Backpack", 22)
-	# what he wears
-	figure(a + Vector2(26, 62), 1.45)
-	var y := 82.0
-	for piece in ["helmet", "chest", "arms", "pants", "boots"]:
-		var tier: String = player.outfit.get(piece, "")
-		write(a + Vector2(122, y), {"helmet": "Helmet", "chest": "Chest", "arms": "Arms", "pants": "Pants", "boots": "Shoes"}[piece], 13, Color(SAND, 0.75))
-		write(a + Vector2(122, y + 15), tier.capitalize() if tier else "nothing", 13, ARMOR_COLORS[tier] if tier else Color(SAND, 0.4))
-		y += 34.0
-	# the hot bar, bigger to grab
-	for i in player.bag.size():
-		tile(pack_slot(i), i, i == player.slot)
-	var item: Dictionary = player.bag[over if over >= 0 else player.slot]
-	var kind: String = item.get("kind", "")
-	write(a + Vector2(222, 164), Items.label(kind, Items.tier(item)) if kind else "Empty slot", 16, color_of(item))
-	if kind in Items.FOOD:
-		write(a + Vector2(222, 184), "Fills %d food and heals %d" % [Items.FOOD[kind].fills, Items.FOOD[kind].fills * 0.6], 13, Color(SAND, 0.75))
-	elif kind == "vase":
-		write(a + Vector2(222, 184), "The remains of a friend. Throw it in a burning fire to bring him back", 13, Color(SAND, 0.75))
-	elif kind:
-		write(a + Vector2(222, 184), gun_words(item), 13, Color(SAND, 0.75))
-	# his power
-	var mine: Color = POWER_COLORS[player.power]
-	var c := a + Vector2(256, 240)
-	paper.draw_circle(c, 30, Color(INK, 0.6))
-	paper.draw_texture_rect(icons["power_" + player.power], Rect2(c - Vector2(25, 25), Vector2(50, 50)), false)
-	paper.draw_arc(c, 30, 0, TAU, 40, mine, 3.0, true)
-	write(a + Vector2(300, 226), player.power.replace("_", " ").capitalize(), 16, mine)
-	paper.draw_multiline_string(font, a + Vector2(300, 246), Powers.ALL[player.power].text, HORIZONTAL_ALIGNMENT_LEFT, 420, 13, 2, Color(SAND, 0.85))
-	# how it works
-	var x := a.x + 28.0
-	for tip in [["Drag", "move"], ["Drag out", "drop all"], ["Right click", "drop one"], ["Click", "hold"], [Settings.label("backpack"), "close"]]:
-		x += key(Vector2(x, r.end.y - 44), tip[0]) + 7.0
-		write(Vector2(x, r.end.y - 25), tip[1], 14)
-		x += font.get_string_size(tip[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 18.0
-	if dragging >= 0 and moved:
-		var held: Dictionary = player.bag[dragging]
-		if held:
-			var box := Rect2(mouse_at - TILE / 2.0, TILE)
-			var out := over < 0 and not r.has_point(mouse_at)
-			panel(box, 0.6, Color("d9574a") if out else color_of(held))
-			picture(box, held, 1.0)
-			write(mouse_at + Vector2(0, 30), "drop" if out else Items.label(held.kind, Items.tier(held)), 13, Color("f0a08a") if out else SAND, 1)
+	paper.draw_texture_rect(icon(item), Rect2(r.position + Vector2((r.size.x - wide) / 2.0, 18 if is_gun else 11), Vector2(wide, wide * 0.4)), false, Color(1, 1, 1, see))
 
 func power(c: Vector2) -> void:
 	var color: Color = POWER_COLORS[player.power]
 	paper.draw_circle(c, 46, Color(INK, 0.5))
 	paper.draw_texture_rect(icons["power_" + player.power], Rect2(c - Vector2(38, 38), Vector2(76, 76)), false)
 	paper.draw_arc(c, 46, 0, TAU, 48, color, 4.0, true)
-	key(c + Vector2(-60, 22), Settings.label("power"))
+	var label := Settings.label("power")
+	key(c + Vector2(-56.0 - maxf(font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 16.0, 28.0), -13), label)
 	if player.power == "water_flyer":  # how full the bottles are
 		paper.draw_arc(c, 46, 0, TAU, 48, Color(INK, 0.7), 5.0, true)
 		paper.draw_arc(c, 46, -PI / 2, -PI / 2 + TAU * player.fuel, 48, Color("d9574a") if player.spent else color, 5.0, true)

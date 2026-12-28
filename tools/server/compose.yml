@@ -1,0 +1,57 @@
+# docker compose up -d --build
+# Mode, most players and the room password are set on the panel: http://<this computer>:8971, only on the home network.
+# Never make a tunnel to the panel. Only the game (24540, UDP) is for the outside.
+services:
+  game:
+    build: .
+    init: true
+    restart: unless-stopped
+    ports:
+      - "0.0.0.0:24540:24540/udp"
+    networks: [game]
+    environment:
+      GAME_NAME: "Official"
+      GAME_DESK: /desk
+      TZ: ${TZ:-Etc/UTC}
+    volumes:
+      - desk:/desk
+    mem_limit: 1g
+    cpus: 2.0
+    pids_limit: 200
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m
+      - /home/game:uid=10001,gid=10001,mode=0700,size=64m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    stop_grace_period: 15s
+    logging:
+      options: {max-size: "5m", max-file: "2"}
+  panel:
+    build: ./panel
+    init: true
+    restart: unless-stopped
+    ports:
+      # only the old kind of address (IPv4), which the router does not let in from outside. Over IPv6 Docker hides who is asking,
+      # and a stranger would look like somebody at home.
+      - "0.0.0.0:8971:8971"
+    networks: [panel]
+    volumes:
+      - desk:/desk
+      - login:/data
+    mem_limit: 96m
+    cpus: 0.5
+    pids_limit: 50
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      options: {max-size: "1m", max-file: "1"}
+# the two can not reach each other: whoever breaks into the game does not get to the panel's door
+networks:
+  game:
+    driver_opts: {com.docker.network.bridge.name: br-poopgame}  # a fixed name, so the firewall of the host can close it in
+  panel:
+volumes:
+  desk:
+  login:

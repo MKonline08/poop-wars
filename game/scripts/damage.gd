@@ -6,13 +6,20 @@ const PULL := 15.0
 ## How the pieces of each material look: size, and how many.
 const CHUNKS := {"pot": Vector3(0.17, 0.05, 0.15), "wood": Vector3(0.52, 0.07, 0.14), "plaster": Vector3(0.30, 0.20, 0.22), "clay": Vector3(0.30, 0.20, 0.22),
 	"straw": Vector3(0.42, 0.05, 0.26), "bark": Vector3(0.45, 0.13, 0.13), "leaf": Vector3(0.32, 0.03, 0.2),
-	"coral": Vector3(0.30, 0.20, 0.22), "lime": Vector3(0.30, 0.20, 0.22), "cement": Vector3(0.34, 0.18, 0.20), "stone": Vector3(0.34, 0.22, 0.26), "tin": Vector3(0.5, 0.03, 0.34), "tyre": Vector3(0.34, 0.12, 0.16)}
+	"coral": Vector3(0.30, 0.20, 0.22), "lime": Vector3(0.30, 0.20, 0.22), "cement": Vector3(0.34, 0.18, 0.20), "stone": Vector3(0.34, 0.22, 0.26), "tin": Vector3(0.5, 0.03, 0.34), "tyre": Vector3(0.34, 0.12, 0.16),
+	"brick": Vector3(0.26, 0.12, 0.14), "trash": Vector3(0.24, 0.1, 0.2)}
 const DUST := {"pot": "c9835a", "wood": "a98a63", "plaster": "e6dcc6", "clay": "c58a62", "straw": "cdb37a", "bark": "8b6b4b", "leaf": "7f9a4c",
-	"coral": "cbb893", "lime": "efe8d5", "cement": "b8ad99", "stone": "988470", "tin": "8d8f88", "tyre": "4a443e"}
+	"coral": "cbb893", "lime": "efe8d5", "cement": "b8ad99", "stone": "988470", "tin": "8d8f88", "tyre": "4a443e", "brick": "b98a72", "trash": "6b675e"}
 ## What each breakable thing falls apart into, how close a rocket has to land, and how many pieces.
 const KINDS := {"pot": ["pot", 3.0, 9], "basket": ["straw", 2.8, 8], "crate": ["wood", 2.4, 14], "stall": ["wood", 2.0, 34], "fence": ["wood", 2.4, 18],
 	"line": ["wood", 2.2, 8], "frame": ["wood", 1.7, 8], "mat": ["straw", 1.6, 9], "tree": ["bark", 1.8, 10], "wall": ["plaster", 1.75, 26],
-	"arch": ["lime", 1.4, 20], "rail": ["lime", 1.5, 14], "block": ["stone", 1.5, 14], "awning": ["straw", 2.0, 10], "bench": ["wood", 2.0, 10], "barrel": ["wood", 2.4, 9], "pump": ["tin", 2.0, 12], "tyres": ["tyre", 2.0, 9]}
+	"arch": ["lime", 1.4, 20], "rail": ["lime", 1.5, 14], "block": ["stone", 1.5, 14], "awning": ["straw", 2.0, 10], "bench": ["wood", 2.0, 10], "barrel": ["wood", 2.4, 9], "pump": ["tin", 2.0, 12], "tyres": ["tyre", 2.0, 9],
+	"deck": ["cement", 1.0, 16], "post": ["cement", 1.1, 8], "stairs": ["wood", 0.7, 16], "box": ["tin", 2.0, 6], "trash": ["trash", 2.6, 9], "bin": ["tin", 1.6, 14], "mast": ["tin", 1.3, 8],
+	"poster": ["straw", 1.5, 3], "store": ["wood", 1.1, 14]}
+
+const FISTS := {"pot": 1, "basket": 2, "crate": 3, "line": 1, "frame": 3, "mat": 2, "awning": 2, "bench": 4, "barrel": 4, "stall": 6, "fence": 4, "trash": 2, "poster": 1}  ## Punches until it breaks.
+
+const STANDS := 0.22  ## A building comes down when this much of the walls of one floor is gone.
 
 var map: ArenaMap
 var powers: Powers
@@ -26,6 +33,7 @@ var next := 0
 var pieces := []  ## {pos, vel, axis, angle, spin, size, life, still, skin}
 var heaps := {}  ## One MultiMesh for each material.
 var broken := {}  ## How much was broken, used by the tests.
+signal spilled(spot: Dictionary)  ## A chest or something like it broke: what was in there lies on the floor now.
 signal broke(box: AABB)  ## Something is gone here, so there may be a new way through.
 
 func _ready() -> void:
@@ -110,6 +118,18 @@ func shot(r: Dictionary, soak: float) -> void:
 			return
 	mark(r.position, r.normal, 0.24 + soak * 0.012 + randf() * 0.12, 22.0)
 
+func punch(r: Dictionary) -> void:
+	## A fist breaks small things: pots at once, baskets and crates after a few.
+	if not r.collider is StaticBody3D or not r.collider.has_meta("part"):
+		return
+	var id: int = r.collider.get_meta("part", -1)
+	if id < 0 or map.breaks[id].gone or not map.breaks[id].kind in FISTS:
+		return
+	var b: Dictionary = map.breaks[id]
+	b.fists = b.get("fists", 0) + 1
+	if b.fists >= FISTS[b.kind]:
+		smash([id], r.position)
+
 # ---------------------------------------------------------------------- rockets
 func boom(at: Vector3, out: Vector3) -> void:
 	## A rocket lands: wet all round, and what stands too close breaks.
@@ -139,6 +159,8 @@ func near(box: AABB, at: Vector3) -> float:
 	return at.distance_to(at.clamp(box.position, box.end))
 
 func smash(ids: Array, from: Vector3) -> void:
+	if Net.client and Net.doing != "smash":  # net
+		return
 	for i in map.breaks.size():  # what stands on something broken falls with it
 		if map.breaks[i].up in ids and not i in ids and not map.breaks[i].gone:
 			ids.append(i)
@@ -152,17 +174,74 @@ func smash(ids: Array, from: Vector3) -> void:
 				broke.emit(hole[0])
 				burst(b.skin, hole[0], from, mini(hole[1] * 2, what[2]))
 				broken[b.kind] = broken.get(b.kind, 0) + 1
+				if b.has("tower"):
+					weaken(b, hole[1])
 			continue
 		if b.kind == "tree":
 			fall(id, from)
 		else:
 			map.remove(id)
 			burst(what[0], b.box, from, what[2])
+			if b.has("loot"):
+				spilled.emit(map.loot[b.loot])
 			if b.kind == "stall":
 				burst("straw", b.box, from, 8)
 		wipe(b.box.grow(0.12))
 		broke.emit(b.box)
 		broken[b.kind] = broken.get(b.kind, 0) + 1
+	map.redraw()
+	if Net.host:  # net
+		Net.game.smashed(ids, from)
+
+func weaken(b: Dictionary, stones: int) -> void:
+	## Counts what is left of the walls of this floor. With less than half of them nothing holds up the rest of the building.
+	var t: Dictionary = map.towers[b.tower[0]]
+	var k: int = b.tower[1]
+	if k >= t.lost.size():
+		return
+	t.lost[k] += stones * 0.19
+	if t.lost[k] > t.wall[k] * STANDS:
+		collapse.call_deferred(b.tower[0], k)
+
+func collapse(tower: int, floor_: int) -> void:
+	## Everything over this floor comes down.
+	if Net.client and Net.doing != "collapse":  # net
+		return
+	var t: Dictionary = map.towers[tower]
+	if t.lost[floor_] < 0.0:
+		return
+	Net.tell(["collapse", tower, floor_])  # net
+	for k in range(floor_, t.lost.size()):
+		t.lost[k] = -INF
+	var whole := AABB()
+	var first := true
+	for id in map.breaks.size():
+		var b: Dictionary = map.breaks[id]
+		if b.gone or not b.has("tower") or b.tower[0] != tower or b.tower[1] <= floor_:
+			continue
+		map.remove(id)
+		b.gone = true
+		whole = b.box if first else whole.merge(b.box)
+		first = false
+		if b.has("loot"):
+			spilled.emit(map.loot[b.loot])
+		if b.kind in ["wall", "deck", "stairs"]:
+			var skin: String = b.get("skin", KINDS[b.kind][0])
+			var c: Vector3 = b.box.get_center()
+			burst(skin, b.box, c + Vector3.UP * 2.0, 5)
+	if first:
+		return
+	for lamp in map.get_children():
+		if lamp is Lantern and whole.grow(0.5).has_point(lamp.position):
+			lamp.queue_free()
+	wipe(whole)
+	broke.emit(whole)
+	broken.collapse = broken.get("collapse", 0) + 1
+	var low := whole.position.y - 2.0
+	for i in 26:  # a big cloud of dust
+		var pos := Vector3(whole.position.x + randf() * whole.size.x, low + randf() * 2.5, whole.position.z + randf() * whole.size.z)
+		powers.puff(pos, (pos - whole.get_center()).normalized() * Vector3(3, 0.2, 3) + Vector3.UP * 0.5, randf_range(1.8, 3.2), randf_range(1.2, 2.6), Color(DUST.cement, 0.6))
+	Sounds.at("boom", whole.get_center())
 	map.redraw()
 
 func burst(skin: String, box: AABB, from: Vector3, count: int) -> void:

@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Poop Wars server</title>
+<link rel="stylesheet" href="/page.css">
+</head>
+<body>
+<main id="door" hidden>
+  <h1>POOP WARS</h1>
+  <form id="door_form">
+    <label for="door_word" id="door_text">Password</label>
+    <input id="door_word" type="password" autocomplete="current-password" maxlength="200" required>
+    <button class="gold" id="door_go">LOG IN</button>
+    <p class="why" id="door_why" role="alert"></p>
+  </form>
+</main>
+<main id="panel" hidden>
+  <header>
+    <h1>POOP WARS</h1>
+    <button class="quiet" id="logout">Log out</button>
+  </header>
+  <p class="why" id="why" role="alert"></p>
+  <section id="top">
+    <div class="line"><span id="dot"></span><strong id="state"></strong></div>
+    <p id="facts"></p>
+    <div class="row">
+      <button class="gold" data-do="start">Start</button>
+      <button data-do="restart" data-sure="Restart now? This ends the match for everybody.">Restart</button>
+      <button class="red" data-do="stop" data-sure="Stop the server? Everybody in it gets sent out.">Stop</button>
+    </div>
+  </section>
+  <section id="match" hidden>
+    <h2>Match</h2>
+    <p id="match_text"></p>
+    <div class="grid" id="world">
+      <button data-act="world_storm_now">Move storm now</button>
+      <button data-act="world_storm_hold" id="hold">Pause storm</button>
+      <button data-act="world_crate">Drop loot</button>
+      <button data-act="world_rain">Rocket rain</button>
+      <button data-act="world_fireworks">Fireworks</button>
+      <button class="red" data-do="end" data-sure="End this match? Everybody goes back to the room.">End match</button>
+    </div>
+  </section>
+  <section id="admin" hidden>
+    <h2>Control a player</h2>
+    <div class="chips" id="who" role="group" aria-label="Who"></div>
+    <p class="note" id="about"></p>
+    <div class="grid" id="flags">
+      <button data-flag="god">God mode</button><button data-flag="ammo">Endless water</button><button data-flag="fast">No power wait</button><button data-flag="freeze">Freeze</button>
+    </div>
+    <div class="grid">
+      <button data-act="heal">Heal</button><button data-act="launch">Launch up</button><button data-act="strike">Rocket strike</button>
+      <button data-act="empty">Take everything</button><button data-act="revive">Bring back</button><button class="red" data-act="out">Knock out</button>
+    </div>
+    <div class="give"><label for="item">Give</label><select id="item"></select><select id="tier" aria-label="Rarity"></select><button id="give">Give</button></div>
+    <div class="give"><label for="power">Power</label><select id="power"></select><button id="power_go">Change</button></div>
+    <div class="give"><label for="to">Move to</label><select id="to"></select><button id="bring">Move</button></div>
+  </section>
+  <p id="told" role="status"></p>
+  <section>
+    <h2>Players <span id="ready"></span></h2>
+    <ul id="people"></ul>
+    <button id="begin">Start a match now</button>
+    <form class="give" id="shout_form"><label for="shout">Message</label><input id="shout" maxlength="120" placeholder="Everybody sees it" autocomplete="off"><button>Send</button></form>
+    <div id="banned" hidden><h2>Banned</h2><ul id="bans"></ul></div>
+  </section>
+  <section>
+    <h2>Settings</h2>
+    <div class="set"><span>Mode</span><div class="row tight" id="modes">
+      <button data-mode="any">Players pick</button><button data-mode="solo">Solo</button><button data-mode="duo">Duo</button><button data-mode="trio">Trio</button></div></div>
+    <div class="set"><span>Max players</span><div class="row tight">
+      <button id="less" aria-label="Fewer players">−</button><output id="most"></output><button id="more" aria-label="More players">+</button></div></div>
+    <form class="set" id="word_form"><label for="word">Room password</label><div class="row tight">
+      <input id="word" maxlength="24" placeholder="None: anyone can join" autocomplete="off" spellcheck="false"><button id="word_go">Save</button></div></form>
+    <p class="note" id="note"></p>
+  </section>
+  <section>
+    <details id="logs"><summary>Server log</summary><pre id="log"></pre></details>
+    <details id="dones"><summary>What was done here</summary><pre id="done"></pre></details>
+    <details id="safe"><summary>Panel password</summary>
+      <form id="new_form"><label for="old">Password now</label><input id="old" type="password" autocomplete="current-password" maxlength="200" required>
+      <label for="new">New password</label><input id="new" type="password" autocomplete="new-password" minlength="8" maxlength="200" required>
+      <div class="row"><button>Change password</button><button type="button" id="out_all">Log out everywhere</button></div><p class="note" id="new_note" role="status"></p></form></details>
+  </section>
+</main>
+<dialog id="ask"><p id="ask_text"></p><div class="row"><button id="ask_no">Cancel</button><button class="red" id="ask_yes">Yes</button></div></dialog>
+<script src="/page.js"></script>
+</body>
+</html>

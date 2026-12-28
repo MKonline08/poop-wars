@@ -15,6 +15,7 @@ const SKINS := {
 	"coral": ["coral", 1.65], "lime": ["lime", 1.65], "cement": ["cement", 1.65], "cement_low": ["cement_low", 1.65],
 	"tin": ["tin", 1.6], "frieze": ["frieze", 0.0], "carved": ["carved", 0.0], "signs": ["signs", 0.0], "board": ["board", 0.0], "truck": ["truck", 1.4],
 	"tank": ["tank", 2.0], "tyre": ["tyre", 1.0], "hull": ["hull", 1.6], "sack": ["sack", 0.0], "fruit": ["fruit", 0.0],
+	"asphalt": ["asphalt", 2.8], "paving": ["paving", 2.8], "brick": ["brick", 1.65], "poster": ["poster", 0.0], "rollup": ["rollup", 1.4], "trash": ["plain", 0.6, "3a3a40"],
 	"pot": ["pot", 0.0], "water": ["water", 2.0], "plain": ["plain", 0.8]}
 ## Tiles where the lines run along a plank.
 const GRAIN := ["wood", "poles"]
@@ -34,6 +35,7 @@ var blocks := true
 var sway := 0.0
 ## Painted light at the foot and the top of the next shapes. Darker feet make things sit on the ground.
 var low := 1.0
+var wash := Color.WHITE  ## Colours everything a little, for another kind of land.
 var high := 1.0
 ## Round shapes get soft light instead of flat sides.
 var soft := false
@@ -103,7 +105,7 @@ func corner(p: Vector3, n: Vector3, c: Color, light: float, uv: Vector2, kind: V
 		owners.append(part)
 	verts.append(p)
 	normals.append(n)
-	colors.append(Color(c.r * light, c.g * light, c.b * light, 1.0 - sway))
+	colors.append(Color(c.r * light * wash.r, c.g * light * wash.g, c.b * light * wash.b, 1.0 - sway))
 	uvs.append(uv)
 	kinds.append(kind)
 	if blocks and part < 0:

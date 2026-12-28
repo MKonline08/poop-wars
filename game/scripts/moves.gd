@@ -4,14 +4,15 @@ extends RefCounted
 ## flinching when he is hit, a head that looks where he looks, and feet that stand on the ground.
 ## The animations come from animations.res, power_moves.res ("p/") and more_moves.res ("m/").
 
-const BLEND := {"idle": 0.2, "walk": 0.18, "jog": 0.14, "sprint": 0.14, "jump": 0.25, "jump_start": 0.07, "land": 0.07, "throw": 0.07, "p/punch": 0.07, "cast": 0.08, "m/kneel": 0.16, "ride": 0.25}
+const BLEND := {"idle": 0.2, "walk": 0.18, "jog": 0.14, "sprint": 0.14, "jump": 0.25, "jump_start": 0.07, "land": 0.07, "throw": 0.07, "p/punch": 0.07, "cast": 0.08, "m/kneel": 0.16, "ride": 0.25, "n/slide": 0.1, "n/leap": 0.08, "n/knockback": 0.07, "n/hook": 0.06, "n/crouch": 0.22}
 ## Where a move begins, in seconds: past the slow start, because its power works right away.
-const FROM := {"jump_start": 0.12, "land": 0.08, "throw": 0.17, "p/punch": 0.1, "p/pickup": 0.08, "m/kneel": 0.12, "m/fall": 0.55}
+const FROM := {"jump_start": 0.12, "land": 0.08, "throw": 0.17, "p/punch": 0.1, "p/pickup": 0.08, "m/kneel": 0.12, "m/fall": 0.55, "n/leap": 0.0, "n/slide": 0.0, "n/knockback": 0.05, "n/hook": 0.05}
 const STEPS := ["walk", "jog", "sprint"]  ## These keep their feet in time with each other.
 const WALKS := 1.34  ## How fast the walk covers the ground, in meters a second.
 ## How fast he goes when these play at normal speed, and how fast the feet in them really go. The difference comes off his stride, or he would skate.
 const PACE := {"jog": 5.1, "sprint": 8.0}
 const FEET := {"jog": 8.0, "sprint": 12.0}
+const NECK := 1.45  ## So far he can look round, back and shoulders included.
 const LOW := 0.42  ## The deepest his knees go, in meters.
 const FAR := 45.0  ## Nobody sees the small things from further away.
 
@@ -41,6 +42,10 @@ var back := 0.0  ## The gun pushes back.
 var rest := 0.0  ## How long he has been standing.
 var calm := 0.0
 var weak := 0.0
+var leap := "jump_start"  ## How this jump begins.
+var slid := 0.0  ## 1: he lies back and slides.
+var dip := 0.0  ## 1: he bends over the water and holds his gun in it.
+var turning := false  ## His feet follow his head round.
 var stride := 1.0  ## How much of the step in the animation he takes.
 var feet := {"l": 0.0, "r": 0.0}
 var ends: Tween
@@ -138,12 +143,15 @@ func step(delta: float, up: bool) -> void:
 	var to := Vector2.ZERO
 	if raised < 0.5 and not p.tied() and not p.camel and p.mood == "":
 		var yaw := angle_difference(p.facing, p.pivot.rotation.y + PI)
-		if absf(yaw) < 2.3:
-			to = Vector2(clampf(yaw, -1.05, 1.05), clampf(p.pivot.rotation.x + 0.1, -0.5, 0.45))
-		if rest > 4.0 or p.still:  # nothing to do: he looks round
+		if absf(yaw) > 2.6 and absf(look.x) > 0.3:  # straight behind him: he keeps looking over the same shoulder
+			yaw = absf(yaw) * signf(look.x)
+		to = Vector2(clampf(yaw, -NECK, NECK), clampf(p.pivot.rotation.x + 0.1, -0.6, 0.5) * (1.0 if absf(yaw) < 2.6 else 0.4))
+		if (rest > 4.0 and not p.listens) or p.still:  # nothing to do: he looks round
 			var t := p.clock * 0.55 + p.get_instance_id() % 97
 			to += Vector2(0.75 * smoothstep(0.35, 0.75, absf(sin(t))) * signf(sin(t)), 0.12 * sin(t * 1.7))
-	look = look.lerp(to, 1.0 - exp(-8.0 * delta))
+	look = look.lerp(to, 1.0 - exp(-(16.0 if p.real and not p.still else 8.0) * delta))
+	slid = move_toward(slid, 1.0 if p.sliding > 0.0 else 0.0, delta / (0.12 if p.sliding > 0.0 else 0.24))
+	dip = move_toward(dip, 1.0 if p.filling > 0.0 else 0.0, delta / (0.28 if p.filling > 0.0 else 0.35))
 
 # ------------------------------------------------------- on top of the pose
 func layer() -> void:
@@ -152,9 +160,15 @@ func layer() -> void:
 		p.lean_bone("spine_01", Basis(Vector3.RIGHT, 0.20 * weak))
 		p.lean_bone("Head", Basis(Vector3.RIGHT, 0.12 * weak + 0.05 * sin(p.clock * 3.4) * weak))
 	if look.length() > 0.02:
-		p.lean_bone("spine_03", Basis(Vector3.UP, look.x * 0.18))
-		p.lean_bone("neck_01", Basis(Vector3.UP, look.x * 0.32) * Basis(Vector3.RIGHT, -look.y * 0.4))
-		p.lean_bone("Head", Basis(Vector3.UP, look.x * 0.42) * Basis(Vector3.RIGHT, -look.y * 0.5))
+		p.lean_bone("spine_02", Basis(Vector3.UP, look.x * 0.14))
+		p.lean_bone("spine_03", Basis(Vector3.UP, look.x * 0.20))
+		p.lean_bone("neck_01", Basis(Vector3.UP, look.x * 0.28) * tilt(0.4))
+		p.lean_bone("Head", Basis(Vector3.UP, look.x * 0.38) * tilt(0.5))
+	if dip > 0.0:
+		var bent := smoothstep(0.0, 1.0, dip) * (0.45 if p.deep < 0.3 else 0.8)
+		p.lean_bone("spine_01", Basis(Vector3.RIGHT, 0.42 * bent))
+		p.lean_bone("spine_03", Basis(Vector3.RIGHT, 0.22 * bent))
+		p.lean_bone("Head", Basis(Vector3.RIGHT, 0.16 * bent))
 	var hard := hit.length()
 	if hard > 0.02:
 		var axis := Vector3.UP.cross(hit / hard)
@@ -165,7 +179,21 @@ func layer() -> void:
 		p.lean_bone("spine_02", Basis(Vector3.RIGHT, -0.05 * back))
 	if down > 0.12:  # his back goes along when his knees bend a lot
 		p.lean_bone("spine_01", Basis(Vector3.RIGHT, (down - 0.12) * 1.1))
+	if slid > 0.0:  # the slide has its own feet
+		return
 	stand()
+
+func tilt(part: float) -> Basis:
+	## Up and down, round the way his eyes point and not the way his feet point.
+	var turn := Basis(Vector3.UP, look.x * 0.8)
+	return turn * Basis(Vector3.RIGHT, -look.y * part) * turn.inverse()
+
+func slope() -> float:
+	## How much the ground goes up in front of him.
+	if not p.is_on_floor():
+		return 0.0
+	var n := p.get_floor_normal()
+	return -(n.x * sin(p.facing) + n.z * cos(p.facing)) / maxf(n.y, 0.3)
 
 func stand() -> void:
 	## Bends his knees and puts his feet on the ground, also on a slope or a stair.
@@ -191,11 +219,11 @@ func stand() -> void:
 				goal = clampf(r.position.y - p.global_position.y, -0.3, 0.3) * calm
 		feet[side] = lerpf(feet[side], goal, 0.55)
 	var sway := Vector3(0.022 * sin(p.clock * 0.8 + p.get_instance_id() % 31), 0, 0) * calm * (1.0 - raised)  # from one leg to the other
-	var drop := maxf(down, 0.0) + maxf(-minf(feet.l, feet.r), 0.0)
+	var drop := maxf(down, 0.0) + (p.deep if p.deep < 0.3 else 0.0) * smoothstep(0.0, 1.0, dip) + maxf(-minf(feet.l, feet.r), 0.0)
 	if stride > 0.99 and drop < 0.006 and absf(feet.l) < 0.006 and absf(feet.r) < 0.006 and sway == Vector3.ZERO:
 		return
 	var above := s.get_bone_global_pose(s.get_bone_parent(pelvis)).affine_inverse()
-	s.set_bone_pose_position(pelvis, above * (s.get_bone_global_pose(pelvis).origin + bones.basis * (sway + Vector3.DOWN * minf(drop, 0.5))))
+	s.set_bone_pose_position(pelvis, above * (s.get_bone_global_pose(pelvis).origin + bones.basis * (sway + Vector3.DOWN * minf(drop, 0.62))))
 	for side in ["l", "r"]:
 		if stride < 0.99:
 			# the whole leg swings less, so his knee stays as it was, but the foot never goes into the ground
@@ -269,6 +297,8 @@ func come_back() -> void:
 	p.body.scale = Vector3.ONE
 	p.body.position = Vector3.ZERO
 	hit = Vector3.ZERO
+	slid = 0.0
+	dip = 0.0
 	down = 0.0
 	down_speed = 0.0
 	fell = 0.0

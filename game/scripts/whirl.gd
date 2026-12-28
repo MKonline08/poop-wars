@@ -14,6 +14,8 @@ var turn := 0.0
 var held := {}  ## Who is in it, and for how long.
 var thrown := {}  ## Who was just thrown out.
 var look := MeshInstance3D.new()
+var big := Vector3.ONE  ## It gets thin between walls and low under a roof.
+var next := 0.0
 
 func _ready() -> void:
 	if not shape:
@@ -31,7 +33,6 @@ func _ready() -> void:
 		global_position = who.global_position
 	thrown[who] = 0.8  # not him, unless he walks into it later
 	look.scale = Vector3.ONE * 0.15
-	look.create_tween().tween_property(look, "scale", Vector3.ONE, 0.6)
 	powers.burst(global_position + Vector3.UP * 0.3, Powers.SAND, 16, 5.0, 1.0, 0.4, 0.7, 0.5)
 
 static func funnel() -> Mesh:
@@ -58,6 +59,15 @@ func _physics_process(delta: float) -> void:
 	turn += delta
 	skin.set_shader_parameter("clock", turn)
 	steer(delta)
+	next -= delta
+	if next <= 0.0:
+		next = 0.12
+		var but := powers.get_tree().get_nodes_in_group("people")
+		var lid := powers.ray(global_position + Vector3.UP * 0.8, global_position + Vector3.UP * 6.8, but)
+		var tall: float = (lid.position.y - global_position.y if lid else 6.8) / 6.8
+		var wide: float = minf(powers.room(global_position + Vector3.UP * 1.2, 2.3).min(), powers.room(global_position + Vector3.UP * minf(tall * 6.0, 4.5), 2.3).min())
+		big = Vector3(clampf(wide / 2.2, 0.28, 1.0), clampf(tall, 0.3, 1.0), clampf(wide / 2.2, 0.28, 1.0))
+	look.scale = look.scale.move_toward(big, delta * 3.0)
 	for t in thrown.keys():
 		thrown[t] -= delta
 		if thrown[t] <= 0.0 or not is_instance_valid(t):
@@ -67,7 +77,7 @@ func _physics_process(delta: float) -> void:
 		near.append(who)
 	for t: Node3D in near:
 		var to := t.global_position - global_position
-		if not held.has(t) and not thrown.has(t) and Vector2(to.x, to.z).length() < 1.9 and to.y > -1.5 and to.y < 5.0:
+		if not held.has(t) and not thrown.has(t) and Vector2(to.x, to.z).length() < 1.9 and to.y > -1.5 and to.y < 5.0 and powers.open_way(global_position + Vector3.UP, t):
 			if t == who:  # a lift for himself
 				t.feel("push", way * 7.0 + Vector3.UP * 12.0)
 				thrown[t] = 2.5

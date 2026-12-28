@@ -1,0 +1,45 @@
+# Makes the engine files (export templates) that can open the locked game files. Only by hand: Actions > Engine > Run workflow.
+# The key is the secret GAME_KEY of this repo. It has to be the same one that locks the files, see tools/build_games.sh.
+name: Engine
+on: workflow_dispatch
+permissions:
+  contents: read
+env:
+  GODOT: 6b1d9928daae3867beddb1110a99468b4b09cf34  # 4.8-stable
+jobs:
+  engine:
+    runs-on: windows-2022
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86_64, arm64]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: godotengine/godot
+          ref: ${{ env.GODOT }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install scons==4.8.1
+      - name: Parts for Direct3D, OpenGL and AccessKit
+        shell: bash
+        run: |
+          python misc/scripts/install_d3d12_sdk_windows.py
+          python misc/scripts/install_angle.py
+          python misc/scripts/install_accesskit.py
+      - name: Compile
+        shell: bash
+        env:
+          SCRIPT_AES256_ENCRYPTION_KEY: ${{ secrets.GAME_KEY }}
+        run: |
+          [ ${#SCRIPT_AES256_ENCRYPTION_KEY} = 64 ] || { echo "GAME_KEY is missing"; exit 1; }
+          scons platform=windows arch=${{ matrix.arch }} target=template_release production=yes lto=none debug_symbols=no d3d12=yes angle=yes accesskit=yes -j4
+          ls -la bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine-${{ matrix.arch }}
+          path: bin/godot.windows.template_release.${{ matrix.arch }}.exe
+          retention-days: 7

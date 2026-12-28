@@ -115,9 +115,9 @@ func build() -> void:
 	numbers.add_theme_constant_override("separation", 34)
 	var lasted: float = game.time if not fighter.out else fighter.time
 	var place: int = fighter.place if fighter.place else game.teams_left().size()
-	for n in [["%d%s" % [place, "st" if place == 1 else "nd" if place == 2 else "rd" if place == 3 else "th"], "place of %d" % Match.MODES[game.mode].teams], [str(fighter.knockouts), "knockout" if fighter.knockouts == 1 else "knockouts"], [str(roundi(fighter.damage)), "damage"], ["%d:%02d" % [int(lasted) / 60, int(lasted) % 60], "in the match"]]:
+	for n in [["%d%s" % [place, "st" if place == 1 else "nd" if place == 2 else "rd" if place == 3 else "th"], "of %d" % Match.MODES[game.mode].teams], [str(fighter.knockouts), "knockout" if fighter.knockouts == 1 else "knockouts"], [str(roundi(fighter.damage)), "damage"], ["%d:%02d" % [int(lasted) / 60, int(lasted) % 60], "survived"]]:
 		var one := Ui.column(0)
-		for l in [Ui.words(n[0], 34, Ui.GOLD if n[1].begins_with("place") else Hud.SAND), Ui.words(n[1], 14, Color(Hud.SAND, 0.8))]:
+		for l in [Ui.words(n[0], 34, Ui.GOLD if n[1].begins_with("of ") else Hud.SAND), Ui.words(n[1], 14, Color(Hud.SAND, 0.8))]:
 			l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			one.add_child(l)
 		numbers.add_child(one)

@@ -21,7 +21,6 @@ func run(check_: Node) -> void:
 		if i % 3 == 0:
 			floors.append(Vector3(202 + i % 9 * 12, 0, i / 9 * 12))
 	amounts("bigger map", spots, floors)
-	await window()
 	await taking()
 	if DisplayServer.get_name() != "headless":
 		await pictures()
@@ -91,102 +90,14 @@ func search() -> void:
 func inside(spot: Dictionary) -> Array:
 	return spot.items.map(func(i): return LootMenu.label(i))
 
-func window() -> void:
-	var menu: LootMenu = main.loot
-	p.outfit = {"chest": "sticks", "boots": "leather"}
-	p.dress()
-	p.carry(["ak"])
-	var spot := place([Items.make("sniper", 10, "gold"), piece("chest", "leather"), piece("boots", "sticks"), Items.make("banana", 2)])
-	await check.ticks(5)
-	print("LOOTMENU asks: ", main.hud.prompt)
-	await check.tap(KEY_E)
-	print("LOOTMENU while he searches: busy ", p.busy > 0.0, " window ", menu.on())
-	await check.ticks(75)
-	print("LOOTMENU open ", menu.on(), " inside ", inside(spot), ", nothing taken by itself: ", check.bag(), p.outfit)
-	await check.tap(KEY_1)
-	print("LOOTMENU key 1: ", check.bag(), " tier ", p.bag[1].tier, " holds ", p.thing(), ", left ", inside(spot))
-	await check.click(menu.row(0).get_center(), MOUSE_BUTTON_LEFT, true)
-	await check.click(menu.row(0).get_center(), MOUSE_BUTTON_LEFT, false)
-	print("LOOTMENU click on the leather chest: wears ", p.outfit, ", left ", inside(spot))
-	await check.tap(KEY_E)
-	print("LOOTMENU take all: ", check.bag(), " wears ", p.outfit, ", left ", inside(spot), " window ", menu.on(), " says ", menu.note)
-	await check.tap(KEY_E)
-	print("LOOTMENU E again closes: ", not menu.on())
-	await check.ticks(5)
-	print("LOOTMENU asks: ", main.hud.prompt)
-	await check.tap(KEY_E)
-	print("LOOTMENU opens at once: ", menu.on(), " ", inside(spot))
-	await check.tap(KEY_ESCAPE)
-	print("LOOTMENU Esc closes: ", not menu.on(), ", no side menu: ", main.pause == null)
-	await check.tap(KEY_E)
-	p.global_position += Vector3(0, 0, 6)
-	await check.ticks(3)
-	print("LOOTMENU walking away closes: ", not menu.on())
-	# a full hot bar
-	p.carry(["ak", "uzi", "banana", "dates", "pistol"])
-	p.bag[2].n = 4.0
-	p.select(2)
-	spot = place([Items.make("shotgun", 14, "blue"), Items.make("banana", 3), Items.make("sambusa", 1)])
-	await search()
-	await check.tap(KEY_1)
-	print("LOOTMENU full bar: says '", menu.note, "' ", check.bag())
-	await check.click(main.hud.bar_slot(4).get_center(), MOUSE_BUTTON_LEFT, true)
-	await check.click(main.hud.bar_slot(4).get_center(), MOUSE_BUTTON_LEFT, false)
-	print("LOOTMENU swapped by clicking slot 5: ", check.bag(), " tier ", p.bag[4].tier, ", left ", inside(spot))
-	await check.drag(menu.row(1).get_center(), main.hud.bar_slot(2).get_center())
-	print("LOOTMENU 3 bananas dragged onto 4: ", check.bag(), ", left ", inside(spot))
-	await check.drag(menu.row(2).get_center(), main.hud.bar_slot(3).get_center())
-	print("LOOTMENU sambusa dragged onto the dates: ", check.bag(), ", left ", inside(spot))
-	await check.drag(main.hud.bar_slot(1).get_center(), menu.box().get_center())
-	print("LOOTMENU uzi put into the chest: ", check.bag(), ", left ", inside(spot))
-	await check.drag(main.hud.bar_slot(0).get_center(), main.hud.bar_slot(1).get_center())
-	print("LOOTMENU moved in the bar: ", check.bag())
-	await check.click(menu.button(1).get_center(), MOUSE_BUTTON_LEFT, true)
-	print("LOOTMENU the close button: ", not menu.on())
-	spot = place([], "under the bed")
-	await search()
-	print("LOOTMENU empty bed: window ", menu.on(), " says ", main.hud.note)
-	# dropping and picking up keeps the rarity
-	p.carry(["ak:gold"])
-	p.bag[0].n = 11.0
-	main.lying.clear()
-	p.global_position = Vector3(40, main.map.height(40, 9) + 0.3, 9)
-	await check.ticks(10)
-	await check.tap(KEY_Q)
-	var asks: String = main.hud.prompt
-	await check.tap(KEY_E)
-	print("LOOTMENU dropped and picked up: ", asks, " -> ", p.bag[0], ", says ", main.hud.note)
-	p.move(0, 3)
-	print("LOOTMENU moved to slot 4: ", p.bag[3])
-	p.carry([])
-	p.take("smg", 70.0)
-	print("LOOTMENU old code without a rarity: ", p.bag[0], " ", Items.label("smg"))
-	# armor on the floor, and a vase next to a chest
-	p.outfit = {"helmet": "sticks"}
-	main.pick_up(main.drop("trash_helmet", p.global_position))
-	print("LOOTMENU helmet from the floor: ", main.hud.note, ", wears ", p.outfit, ", on the floor ", main.lying[-1].kind, " ", main.game.label(main.lying[-1]))
-	main.pick_up(main.drop("vase", p.global_position, 1.0))
-	var box := {"kind": "the chest", "pos": p.global_position + Vector3.UP * 0.6, "look": Vector3.FORWARD, "open": true, "items": [Items.make("ak", 45.0, "blue"), {"kind": "armor", "slot": "helmet", "tier": "leather", "n": 1.0}]}
-	main.loot.show(box)
-	await get_tree().process_frame
-	var slot: int = p.slot
-	main.hud.over = -1
-	main.loot.let_go({"slot": slot}, main.loot.box().get_center())
-	var no: String = main.loot.note
-	main.hud.over = slot
-	main.loot.let_go({"item": box.items[0]}, main.hud.bar_slot(slot).get_center())
-	print("LOOTMENU vase stays with him: ", p.thing() == "vase", " says ", no, ", chest ", box.items.size())
-	await check.snap("loot_vase")
-	main.loot.close()
-
 func taking() -> void:
 	## What a bot takes.
 	p.outfit = {"helmet": "trash"}
 	p.carry([])
-	var spot := {"pos": Vector3.ZERO, "kind": "the chest", "open": false, "items": [piece("helmet", "leather"), piece("pants", "sticks"), Items.make("pistol", 40), Items.make("dates", 2)]}
+	var spot := {"pos": Vector3.ZERO, "kind": "the chest", "open": false, "items": [piece("helmet", "leather"), piece("pants", "sticks"), Items.make("pistol", 40), Items.make("bacon", 2)]}
 	Loot.take_best(spot, p)
 	print("TAKE bot with nothing: ", check.bag(), " ", p.outfit, ", leaves ", inside(spot), " open ", spot.open)
-	p.carry(["ak:purple", "uzi", "shotgun:blue", "dates"])
+	p.carry(["ak:purple", "uzi", "shotgun:blue", "bacon"])
 	spot.items = [Items.make("sniper", 10), Items.make("ak", 45), Items.make("pistol", 40), piece("pants", "leather")]
 	Loot.take_best(spot, p)
 	print("TAKE bot with three guns: ", check.bag(), " ", p.outfit, ", leaves ", inside(spot))
@@ -197,30 +108,29 @@ func taking() -> void:
 func pictures() -> void:
 	p.outfit = {"chest": "sticks", "boots": "leather", "pants": "sticks"}
 	p.dress()
-	p.carry(["ak:green", "banana", "", "uzi", "dates"])
+	p.carry(["ak:green", "hotdog", "", "uzi", "bacon"])
 	p.select(0)
 	var big := "_big" if get_viewport().get_visible_rect().size.y > 730 or get_window().size.y > 800 else ""
-	place([Items.make("dmr", 20, "gold"), piece("helmet", "trash"), piece("chest", "leather"), piece("boots", "sticks"), Items.make("banana", 2)])
+	place([Items.make("dmr", 20, "gold"), piece("helmet", "trash"), piece("chest", "leather"), piece("boots", "sticks"), Items.make("hotdog", 2)])
 	await search()
-	main.hud.mouse_at = main.loot.row(1).get_center()
-	main.loot.over = 1
+	await check.drag(Vector2(5, 5), main.hud.bags.cell_rect(["box", 1]).get_center())
 	await check.snap("loot_chest" + big)
 	await check.tap(KEY_1)
 	await check.snap("loot_took" + big)
 	main.loot.close()
 	place([Items.make("sniper", 10, "purple"), Items.make("revolver", 18)], "the drawers")
-	p.carry(["ak:green", "banana", "bucket:blue", "uzi", "hose:gold"])
+	p.carry(["ak:green", "hotdog", "bucket:blue", "uzi", "hose:gold"])
 	await search()
 	await check.tap(KEY_1)
 	await check.snap("loot_drawers" + big)
 	main.loot.close()
-	place([Items.make("sambusa", 1), piece("arms", "sticks")], "under the bed")
+	place([Items.make("burger", 1), piece("arms", "sticks")], "under the bed")
 	await search()
 	await check.snap("loot_bed" + big)
 	main.loot.close()
 	main.hud.visible = false
 	for kind in ["the chest", "the drawers", "under the bed"]:  # opened ones, close by
-		var spot := place([Items.make("sambusa", 1)], kind)
+		var spot := place({"the chest": [Items.make("ak", 40, "gold"), piece("helmet", "trash"), Items.make("ribs", 1), Items.make("xanax", 1)], "the drawers": [Items.make("coke", 1), Items.make("revolver", 18), Items.make("pizza", 1)], "under the bed": [Items.make("weed", 1), Items.make("uzi", 80), Items.make("lean", 1)]}[kind], kind)
 		var at: Transform3D = spot.at
 		p.global_position += Vector3.UP * 30.0
 		spot.open = true

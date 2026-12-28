@@ -310,11 +310,6 @@ class Building:
         self.part("barrel", at(x, y, z), inside=1)
         self.tube(at(), 0.31, 0.31, 0.92, 7, skin, lid, 0.7, 1.0, rounds=1.0)
 
-    def rug(self, x, y, z, wide, deep, skin="rug_red", turn=0.0):
-        self.part("stay", at(x, y + 0.02, z, turn), soft=1, inside=1)
-        w, d = wide / 2, deep / 2
-        self.face([(-w, 0, -d), (w, 0, -d), (w, 0, d), (-w, 0, d)], skin, (0, -1, 0), [(0, 0), (1, 0), (1, 1), (0, 1)] if metres(skin) == 0 else None, [0.95] * 4)
-
     def table(self, x, y, z, wide, deep, turn=0.0, cloth=None, goods=None):
         self.part("bench", at(x, y, z, turn), inside=1)
         if cloth:
@@ -410,9 +405,6 @@ def coral_house():
     b.part("awning", at(1.2, roof, -2.5), soft=1)
     for x in (-2.1, 2.1):
         b.tube(at(x), 0.06, 0.06, 2.36, 3, "wood")
-    b.rug(0.9, 0.06, 0.4, 2.6, 1.8, "rug_blue")
-    b.rug(0.9, up, 0.2, 2.6, 1.8, "rug_red")
-    b.rug(1.2, roof, -1.0, 2.4, 1.6, "mat")
     b.table(0.0, 0.06, -2.75, 1.7, 0.8, 0, None, None)
     b.crate(-3.1, 0.06, -0.9, 0.75, 0.2)
     b.sack(-1.75, 0.06, -2.9, 0.3)
@@ -456,7 +448,7 @@ def market():
     b.table(-4.7, 0.06, 1.6, 2.2, 0.9, 0.0, "blanket", "fruit")
     b.table(-4.4, 0.06, -1.8, 2.2, 0.9, 0.0, "teal", "straw")
     b.table(4.7, 0.06, 1.5, 2.2, 0.9, 0.0, "cloth", "fruit")
-    b.table(0.0, 0.06, 0.2, 2.4, 1.0, 0.0, None, "rug_blue")
+    b.table(0.0, 0.06, 0.2, 2.4, 1.0, 0.0)
     for (x, y, z, t) in ((4.0, 0.06, -1.4, 0.2), (4.7, 0.06, -1.1, 1.3), (4.05, 0.61, -1.36, 0.7), (-0.6, 0.06, 2.7, 0.4), (0.4, 0.06, -2.7, 2.0)):
         b.sack(x, y, z, t)
     b.crate(-5.8, 0.06, -3.3, 0.8, 0.2)
@@ -532,7 +524,7 @@ def fort():
     foot, tall = -1.4, up + 1.4
     wall = lambda x0, x1, z0, z1, sides: b.box(at((x0 + x1) / 2, foot, (z0 + z1) / 2), (x1 - x0, tall, z1 - z0), skin, "floor", sides=sides, low=0.66)
     wall(-4.3, -1.5, H - T, H, "fbr")
-    wall(1.5, H, H - T, H, "fbl")
+    wall(1.5, H, H - T, H, "fbrl")
     wall(H - T, H, -H, H - T, "lrb")
     wall(-H, -H + T, -H, 4.3, "lrb")
     wall(-H + T, 1.2, -H, -H + T, "fbr")
@@ -598,7 +590,6 @@ def fort():
         b.tube(at(x - 0.06, 0.52, 0, 0, 0, -math.pi / 2), 0.52, 0.52, 0.12, 8, "wood", "wood", 0.8, 0.9)
     b.box(at(0, 0.42, -0.65, 0, 0.18), (0.42, 0.24, 1.9), "wood", low=0.8)
     b.awning(-4.6, -1.6, -6.5, -4.0, 2.3, 2.9, "cloth")
-    b.rug(-3.1, 0.0, -4.75, 2.0, 1.3, "mat")
     b.crate(-0.8, 0, -5.7, 0.9, 0.1)
     b.crate(0.2, 0, -5.4, 0.7, -0.4)
     b.crate(3.4, 0, 5.8, 0.9, 0.0)
@@ -655,7 +646,6 @@ def fuel_stop():
     b.table(-2.5, 0.06, -2.05, 1.7, 0.8, math.pi / 2, None, None)
     b.crate(-5.93, 0.06, -3.75, 0.8, 0.1)
     b.crate(-5.98, 0.86, -3.78, 0.55, 0.5)
-    b.rug(-4.4, 0.06, -2.2, 1.9, 1.3, "blanket", 0.2)
     b.info["also"].append(["truck", 4.1, -3.4, 1.9])
     b.door((-5.2, 0.3, 2.4), (-5.2, 0.3, -1.6))
     b.door((-3.1, 0.3, -7.0), (-3.1, 0.3, -3.6))
@@ -742,7 +732,6 @@ def school():
         b.plankway(1.45, 0.46, 0.36)
     b.table(-0.7, 0.06, -2.7, 1.3, 0.75, 0, None, None)
     b.crate(-0.4, 0.06, 1.35, 0.6, 0.3)
-    b.rug(-5.3, 0.06, -0.8, 1.4, 1.0, "rug_blue", math.pi / 2)
     b.part("stay", at(-4.6, 0, 7.0))  # the flag
     b.tube(at(0, -0.4, 0), 0.06, 0.045, 5.9, 5, "#d8d2c2", "#e0bf6a")
     b.part("line", at(-4.6, 0, 7.0), soft=1)

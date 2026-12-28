@@ -7,6 +7,6 @@
 T="$(cd "$(dirname "$0")" && pwd)"
 cd "$T/../game" || exit 1
 printf '[display]\nwindow/size/no_focus=true\n' > override.cfg
-trap 'rm -f override.cfg' EXIT
-G="$HOME/Godot-arm64/Godot_v4.8-stable_windows_arm64_console.exe"
+# override.cfg stays (git ignores it): tests that wait for their turn need it too
+. "$T/godot.sh"
 "$T/heavy.sh" ${ALONE:+-x} timeout ${TIME:-55} "$G" --audio-driver Dummy --path . --position 6000,6000 ${2:+--resolution $2} res://check.tscn -- "$1" $PART ${WORLD:+world=$WORLD} 2>&1 | grep -v -i wasapi | grep -E "ERROR|SCRIPT|SHADER|gd:|^[A-Z]+ " | grep -v "^WARNING" | uniq -c | head -${LINES_MAX:-40}

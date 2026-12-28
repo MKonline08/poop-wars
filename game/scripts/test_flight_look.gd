@@ -58,15 +58,16 @@ func run(on: Node) -> void:
 		await check.snap("start_search_2")
 	await until(func(): return main.flight and main.flight.film)
 	flight = main.flight
+	print("LOOK me: ", main.player.looks.shirt, " ", main.player.looks.print, " settings ", Settings.looks.shirt, " seat ", flight.flyers[main.player].seat, " outfit ", main.player.outfit)
 	print("LOOK film begins, plane at ", flight.plane.position.snappedf(0.1), " fighters ", main.game.fighters.size())
 	if part in ["", "film"]:
-		await film("film_1", 1.6)
-		await film("film_2", 3.3)
-		await film("film_3", 4.8)
-		await film("film_4", 6.6)
-		await film("film_5", 7.9)
-		await film("film_6", 9.2)
-		await film("film_7", 10.4)
+		await film("film_1", 0.9)
+		await film("film_2", 2.5)
+		await film("film_3", 4.2)
+		await film("film_4", 5.7)
+		await film("film_5", 6.6)
+		await film("film_6", 8.6)
+		await film("film_7", 12.4)
 	if part == "film":
 		return
 	flight.time = -0.05

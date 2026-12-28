@@ -106,10 +106,33 @@ name *= (0.94 + 0.10 * np.concatenate([cloudy(6, 34)] * 2, 1))[..., None]
 lamp = np.ones((N, N, 3)) * 0.92
 lamp = np.where(((px % 16 < 2) | (py % 16 < 2))[..., None], 0.62, lamp)
 
+# the club inside: padded walls with buttons, a roof with stars, velvet, and speakers
+u_, v_ = (px + py) % 32, (px - py) % 32
+puff = np.minimum(np.minimum(u_, 32 - u_), np.minimum(v_, 32 - v_)) / 16.0
+club = ramp(0.12 + 0.95 * puff ** 0.6 + 0.10 * (cloudy(6, 61) - 0.5), "170d24", "38204f", "5b3680")
+dot = np.minimum(np.hypot((px % 32) - 0, (py % 32) - 0), np.hypot((px % 32) - 32, (py % 32) - 32))
+dot = np.minimum(dot, np.minimum(np.hypot((px % 32) - 32, py % 32), np.hypot(px % 32, (py % 32) - 32)))
+dot = np.minimum(dot, np.hypot((px % 32) - 16, (py % 32) - 16))
+club = np.where((dot < 2.3)[..., None], rgb("d8a640"), club)
+roof = ramp(0.3 + 0.5 * (cloudy(3, 62) - 0.5), "0b0b18", "16152e", "26204a")
+spark = np.random.default_rng(63).random((N, N))
+roof = np.where((spark > 0.988)[..., None], rgb("ffffff"), np.where((spark > 0.972)[..., None], rgb("8f8bd0"), roof))
+velvet = ramp(0.45 + 0.42 * np.sin(px * math.tau / 16) * 0.8 + 0.15 * (cloudy(5, 64) - 0.5), "4a0f3c", "8e2070", "d0489c")
+velvet = np.where((py < 5)[..., None], rgb("d8a640") * (0.8 + 0.25 * (px % 4 < 2))[..., None], velvet)
+box_ = ramp(0.4 + 0.3 * (noise(24, 2, 65) - 0.5), "14151a", "1f2128", "2f323c")
+box_ = np.where(((px < 2) | (px > 61) | (py < 2) | (py > 61))[..., None], rgb("565b68"), box_)
+for cy, big in ((17, 10), (43, 18)):
+    far = np.hypot(px - 31.5, py - cy)
+    box_ = np.where((far < big)[..., None], ramp(0.3 + 0.7 * (far / big) ** 2, "0a0a0d", "24262e", "50545f"), box_)
+    box_ = np.where(((far < big) & (far > big - 2))[..., None], rgb("aeb4c4"), box_)
+    box_ = np.where((far < big * 0.32)[..., None], rgb("767c8c"), box_)
+
 ALL = {"hull": hull, "belly": belly, "top": top, "glass": glass, "nacelle": nacelle, "wall": wall, "floor": floor, "seat": seat, "net": net, "crate": crate, "ramp": ramp_top,
-       "blade": blade, "roundel": roundel, "name": name[:, :64], "name2": name[:, 64:], "lamp": lamp}
+       "blade": blade, "roundel": roundel, "name": name[:, :64], "name2": name[:, 64:], "lamp": lamp,
+       "club": club, "roof": roof, "velvet": velvet, "speaker": box_}
+ROWS = 5
 NAMES = list(ALL)
-sheet = np.ones((N * 4, N * 4, 4))
+sheet = np.ones((N * ROWS, N * 4, 4))
 for i, key in enumerate(NAMES):
     col = few_colors(np.clip(ALL[key], 0, 1), 16, 0.03)
     a = web.astype(float) if key == "net" else np.ones((N, N))
@@ -154,7 +177,7 @@ class Part:
         i = NAMES.index(tile) if tile else 0
         for a, b in spots:
             if tile:
-                self.uv.append(((i % 4 + (0.5 + a * (N - 1)) / N) / 4, 1 - (i // 4 + (0.5 + b * (N - 1)) / N) / 4))
+                self.uv.append(((i % 4 + (0.5 + a * (N - 1)) / N) / 4, 1 - (i // 4 + (0.5 + b * (N - 1)) / N) / ROWS))
             else:
                 self.uv.append((a, 1 - b))
 
@@ -301,15 +324,15 @@ body.face([(-0.2, 4.25, 14.0), (0.2, 4.25, 14.0), (0.1, 9.4, 14.3), (-0.1, 9.4, 
 room = Part("inside")
 SHAPE = [(1.98, 0.25), (2.12, 1.90), (1.95, 3.25), (1.20, 3.95)]
 shape = SHAPE + [(-x, y) for x, y in SHAPE[::-1]]
-cuts = [-8.2, -3.8, 0.6, 5.0]
+cuts = [-8.2, -6.0, -3.8, -1.6, 0.6, 2.8, 5.0]
 for z0, z1 in zip(cuts, cuts[1:]):
     for i in range(7):
         (x0, y0), (x1, y1) = shape[i], shape[i + 1]
         # seen from inside, so the point behind it is far out
         out = ((x0 + x1) * 4, 2 + ((y0 + y1) / 2 - 2) * 6 + (9 if i == 3 else 0), (z0 + z1) / 2)
-        room.face([(x0, y0, z0), (x0, y0, z1), (x1, y1, z1), (x1, y1, z0)], "wall", out)
+        room.face([(x0, y0, z0), (x0, y0, z1), (x1, y1, z1), (x1, y1, z0)], "roof" if i in (2, 3, 4) else "club", out)
     room.face([(-1.98, 0.25, z1), (1.98, 0.25, z1), (1.98, 0.25, z0), (-1.98, 0.25, z0)], "floor", (0, -5, z0))
-room.face([(x, y, -8.2) for x, y in shape], "wall", (0, 2, -20), [(0.95, 1), (1, 0.5), (0.95, 0.2), (0.8, 0), (0.2, 0), (0.05, 0.2), (0, 0.5), (0.05, 1)])
+room.face([(x, y, -8.2) for x, y in shape], "roof", (0, 2, -20), [(0.95, 1), (1, 0.5), (0.95, 0.2), (0.8, 0), (0.2, 0), (0.05, 0.2), (0, 0.5), (0.05, 1)])
 room.face([(-0.55, 0.25, -8.15), (0.55, 0.25, -8.15), (0.55, 2.7, -8.15), (-0.55, 2.7, -8.15)], "crate", (0, 2, -20))
 # hoops along the hull
 for z in (-6.0, -3.8, -1.6, 0.6, 2.8, 4.95):
@@ -322,24 +345,24 @@ for z in (-6.0, -3.8, -1.6, 0.6, 2.8, 4.95):
         room.face([(u0, w0, z - 0.11), (u0, w0, z + 0.11), (u1, w1, z + 0.11), (u1, w1, z - 0.11)], "belly", (x0 * 9, 2 + (y0 + y1 - 4) * 9 + (9 if i == 3 else 0), z), [(0, 1), (0.12, 1), (0.12, 0), (0, 0)])
 # benches with red webbing
 for s in (-1, 1):
-    for z0, z1 in [(-6.6, -2.8), (-2.8, 1.0), (1.0, 4.8)]:
-        room.face([(s * 1.42, 0.80, z0), (s * 1.42, 0.80, z1), (s * 1.92, 0.74, z1), (s * 1.92, 0.74, z0)], "seat", (0, -9, 0))
-        room.face([(s * 1.42, 0.68, z0), (s * 1.42, 0.68, z1), (s * 1.42, 0.80, z1), (s * 1.42, 0.80, z0)], "belly", (s * 9, 0.7, 0), [(0, 0.1), (1, 0.1), (1, 0), (0, 0)])
-        room.face([(s * 1.97, 0.80, z0), (s * 1.97, 0.80, z1), (s * 1.92, 2.05, z1), (s * 1.92, 2.05, z0)], "net", (s * 9, 1.4, 0))
-        room.face([(s * 1.45, 0.25, z1 - 0.15), (s * 1.45, 0.25, z1 - 0.05), (s * 1.45, 0.70, z1 - 0.05), (s * 1.45, 0.70, z1 - 0.15)], "belly", (s * 9, 0.5, 0), [(0, 1), (0.1, 1), (0.1, 0), (0, 0)])
-# the load in front, under a net
-room.box((-1.15, 0.25, -8.0), (-0.62, 1.05, -6.9), "crate", "df")
-room.box((0.62, 0.25, -8.0), (1.5, 1.25, -7.0), "crate", "df")
-room.box((0.70, 1.25, -7.95), (1.4, 1.85, -7.1), "crate", "df")
-room.face([(0.55, 0.25, -6.8), (1.6, 0.25, -6.8), (1.5, 1.95, -7.05), (0.65, 1.95, -7.05)], "net", (1, 1, -8))
-room.face([(0.55, 0.25, -6.8), (0.55, 0.25, -8.1), (0.62, 1.95, -8.1), (0.65, 1.95, -7.05)], "net", (1, 1, -7.5))
+    for z0, z1 in [(-4.9, -2.8), (-2.8, 1.0), (1.0, 4.8)]:
+        room.face([(s * 1.42, 0.80, z0), (s * 1.42, 0.80, z1), (s * 1.92, 0.74, z1), (s * 1.92, 0.74, z0)], "velvet", (0, -9, 0), [(0, 0.1), (1, 0.1), (1, 1), (0, 1)])
+        # a long velvet couch: a front down to the floor and a fat cushion behind the back
+        room.face([(s * 1.42, 0.25, z0), (s * 1.42, 0.25, z1), (s * 1.42, 0.80, z1), (s * 1.42, 0.80, z0)], "velvet", (s * 9, 0.7, 0), [(0, 1), (1, 1), (1, 0), (0, 0)])
+        room.face([(s * 1.80, 0.76, z0), (s * 1.80, 0.76, z1), (s * 1.84, 1.48, z1), (s * 1.84, 1.48, z0)], "velvet", (s * 9, 1.4, 0), [(0, 1), (1, 1), (1, 0), (0, 0)])
+        room.face([(s * 1.84, 1.48, z0), (s * 1.84, 1.48, z1), (s * 2.10, 1.50, z1), (s * 2.10, 1.50, z0)], "velvet", (s * 1.9, -9, 0), [(0, 0.04), (1, 0.04), (1, 0), (0, 0)])
+# two towers of speakers beside the music
+for s in (-1, 1):
+    lo, hi = sorted((s * 1.02, s * 1.88))
+    for y0, y1, z in [(0.25, 1.35, -6.0), (1.35, 2.35, -6.1), (2.35, 3.05, -6.25)]:
+        room.box((lo, y0, z - 0.7), (hi, y1, z), "belly", "df", {"b": "speaker"})
 # the hull above the ramp
 for i in range(1, 6):
     (x0, y0), (x1, y1) = shape[i], shape[i + 1]
     up = lambda y: max(y, 2.6)
-    room.face([(x0, y0, 5.0), (x0 * 0.86, up(y0), 10.5), (x1 * 0.86, up(y1), 10.5), (x1, y1, 5.0)], "wall", (x0 * 9, 2 + (y0 + y1 - 4) * 9 + (9 if i == 3 else 0), 7))
+    room.face([(x0, y0, 5.0), (x0 * 0.86, up(y0), 10.5), (x1 * 0.86, up(y1), 10.5), (x1, y1, 5.0)], "roof" if i in (2, 3, 4) else "club", (x0 * 9, 2 + (y0 + y1 - 4) * 9 + (9 if i == 3 else 0), 7))
 tail = [(x * 0.86, max(y, 2.6), 10.45) for x, y in shape[1:7]]
-room.face(tail, "wall", (0, 3, 40), [(0.95, 1), (0.9, 0.4), (0.7, 0), (0.3, 0), (0.1, 0.4), (0.05, 1)])
+room.face(tail, "club", (0, 3, 40), [(0.95, 1), (0.9, 0.4), (0.7, 0), (0.3, 0), (0.1, 0.4), (0.05, 1)])
 # boxes the lamps sit in
 for z in (4.6, -2.0):
     room.box((-0.42, 3.62, z - 0.12), (0.42, 3.90, z + 0.12), "belly", "u")

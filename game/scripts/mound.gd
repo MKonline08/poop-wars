@@ -11,6 +11,8 @@ var parts := []  ## {node, hit, tall}
 var tall := 2.7
 
 func raise(spots: Array, high: float, wide: float) -> void:
+	if Net.host:  # net
+		Net.game.raised(self, spots, high, wide)
 	tall = high
 	global_position = spots[0]
 	var tower := spots.size() == 1

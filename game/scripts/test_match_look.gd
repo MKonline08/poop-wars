@@ -49,11 +49,11 @@ func going_out() -> void:
 		hold(f)
 	var open: Vector3 = main.map.spot(Vector2(40, 9)) + Vector3.UP * 0.1
 	dress(a.player, {"helmet": "trash", "chest": "leather", "arms": "sticks", "pants": "trash", "boots": "leather"})
-	a.player.carry(["ak", "rocket", "banana", "sambusa", "uzi"])
+	a.player.carry(["ak", "rocket", "hotdog", "burger", "uzi"])
 	a.player.global_position = open
 	b.player.global_position = open + Vector3(4, 0, -9)
 	dress(me, {"chest": "leather", "pants": "sticks"})
-	me.carry(["ak", "banana"])
+	me.carry(["ak", "hotdog"])
 	me.global_position = open + Vector3(0, 0, 6)
 	await check.ticks(20)
 	await check.look_at_point(open + Vector3.UP * 1.2)
@@ -81,7 +81,7 @@ func going_out() -> void:
 	await check.snap("match_out_1")
 	await wait(2.6)
 	await check.snap("match_out_2")
-	b.player.carry(["smg", "dates"])
+	b.player.carry(["smg", "bacon"])
 	await wait(2.5)
 	await check.snap("match_watch")
 	main.info.show_end()

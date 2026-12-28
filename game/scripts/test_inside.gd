@@ -9,14 +9,14 @@ func run(c: Node) -> void:
 	var map: ArenaMap = main.map
 	main.hud.visible = false
 	var p: Player = main.player
-	for kind in 3:
+	for kind in 6:
 		var i := 0
 		while map.houses[i][2] != kind:
 			i += 1
 		var h: Array = map.houses[i]
 		var base := map.turned(map.spot(Vector2(h[0], h[1])), atan2(-h[0], -h[1]))
 		p.global_position = base * Vector3(0, 0.2, 14)
-		var r := 2.0 if kind == 2 else 2.9
+		var r := 2.0 if kind in [2, 3] else 2.9
 		await s.add(base * Vector3(r, 2.3, 2.3), base * Vector3(-2, 0.5, -2))
 		await s.add(base * Vector3(-r, 2.3, 2.3), base * Vector3(2.5, 0.5, -2))
 		await s.add(base * Vector3(-r, 2.0, -2.1), base * Vector3(2.5, 0.9, 2))
@@ -29,7 +29,7 @@ func run(c: Node) -> void:
 		s.save("inside_%d" % kind)
 	# what he sees himself
 	p.camera.make_current()
-	for kind in 3:
+	for kind in 6:
 		var i := 0
 		while map.houses[i][2] != kind:
 			i += 1

@@ -96,6 +96,8 @@ static func deal(count: int) -> Array:
 # --------------------------------------------------------------- using a power
 func use(p: Player) -> String:
 	## Starts the power, or ends one that is going on. Returns why not, if it does not work now.
+	if Net.on and not Net.replay:  # net
+		return Net.game.use(p)
 	if p.flight:
 		return "Not in the air"
 	if p.under > 0.0:
@@ -156,7 +158,7 @@ func use(p: Player) -> String:
 			p.act_out("p/spell", 0.6, 1.2)
 			rain(p.global_position, p)
 		"goat_herder":
-			p.act_out("p/punch", 0.5, 1.3)
+			p.act_out("n/hook", 0.45, 1.0)
 			p.pull = 1.2
 			var herd := Herd.new()
 			herd.powers = self
@@ -346,6 +348,18 @@ func burst(at: Vector3, color: Color, count: int, force: float, size: float, up 
 
 func puff(at: Vector3, vel: Vector3, life: float, size: float, color: Color, pull := 0.0, long := 1.0, look := -1) -> void:
 	if puffs.size() < most:
+		var fast := vel.length()
+		var goes := (fast * life if long > 1.0 else fast * (1.0 - exp(-2.0 * life)) / 2.0) + size * 0.45  # how far it gets
+		if goes > 0.45 and fast > 0.4:  # it ends at a wall, it does not come out on the other side
+			var q := PhysicsRayQueryParameters3D.create(at, at + vel / fast * goes, 1)
+			var r := get_world_3d().direct_space_state.intersect_ray(q)
+			if r and (r.collider is StaticBody3D or r.collider is Mound):
+				var some := maxf(at.distance_to(r.position) - size * 0.45, 0.0) / goes
+				if some < 0.08:
+					vel *= 0.05
+					size *= 0.6
+				else:
+					life = maxf(life * some, 0.05)
 		puffs.append({"pos": at, "vel": vel, "life": life, "full": life, "size": size, "color": color.lightened(randf() * 0.12), "pull": pull, "long": long,
 			"look": look if look >= 0 else STREAK if long > 1.0 else randi() % 2, "turn": randf_range(-0.6, 0.6) if look in [-1, STINK, RING] else randf() * TAU})
 
@@ -388,6 +402,8 @@ func wet_spot(at: Vector3, out: Vector3, size: float, lasts: float) -> void:
 
 func boom(at: Vector3) -> void:
 	## A rocket landed: junk and termite walls close by do not survive it.
+	if Net.client:  # net
+		return
 	for h in piles:
 		if h.life > 0.0 and h.body.global_position.distance_to(at) < 3.0:
 			h.life = 0.01
@@ -446,6 +462,9 @@ func fly_on(b: Dictionary, delta: float) -> bool:
 	var r := ray(b.pos, to, [p])
 	if r or b.life <= 0.0:
 		b.model.queue_free()
+		if Net.client:  # net: the host says where it lands
+			return false
+		Net.tell(["lands", Net.id(p), b.kind, r.get("position", b.pos), r.get("normal", Vector3.UP), Net.id(r.get("collider") as Node), not r.is_empty()])  # net
 		if b.kind == "bag":
 			bag_lands(b, r)
 		else:
@@ -494,6 +513,8 @@ func bag_lands(b: Dictionary, r: Dictionary) -> void:
 
 func pile(at: Vector3) -> void:
 	## A heap of junk, big enough to crouch behind.
+	if Net.client and Net.doing != "pile":  # net
+		return
 	var kit := Kit.new()
 	var turn := Basis(Vector3.UP, randf() * TAU)
 	var o := Transform3D(turn, Vector3.DOWN * 0.1)
@@ -522,6 +543,8 @@ func pile(at: Vector3) -> void:
 	look.scale = Vector3.ONE * 0.3
 	look.create_tween().tween_property(look, "scale", Vector3.ONE, 0.3).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
 	piles.append({"body": body, "hit": hit, "life": ALL.trash_thrower.lasts})
+	if Net.host:  # net
+		Net.game.piled(piles[-1], at)
 
 # --------------------------------------------------------------- mango trapper
 func mango_model() -> Node3D:
@@ -614,6 +637,10 @@ func dive(p: Player) -> void:
 	p.mound.create_tween().tween_property(p.mound, "scale", Vector3.ONE, 0.25)
 
 func surface(p: Player) -> void:
+	if Net.client and not Net.replay:  # net
+		p.under = 0.05
+		return
+	Net.tell(["surface", Net.id(p)])  # net
 	p.under = 0.0
 	p.seat = 0.0
 	p.body.visible = true
@@ -637,9 +664,14 @@ func surface(p: Player) -> void:
 			hurt(t, 30.0, p)
 
 # --------------------------------------------------------------- stink breath
-func breathe(p: Player) -> void:
+func breathe(p: Player, told := Vector3.ZERO) -> void:  # net: told
+	if Net.client and not Net.replay:  # net
+		return
 	var way := (p.aim_point() - p.head_spot()).normalized()
 	way = (way + Vector3(randf_range(-0.16, 0.16), 0.0, randf_range(-0.16, 0.16))).normalized()
+	if told:  # net
+		way = told
+	Net.tell(["stink", Net.id(p), way])  # net
 	var from := p.head_spot() + way * 0.45
 	stinks.append({"pos": from, "vel": way * 11.0, "life": float(ALL.stink_breath.lasts), "who": p})
 	for i in 14 * most / MOST:
@@ -661,7 +693,9 @@ func reek(s: Dictionary, delta: float) -> void:
 			off *= clampf((s.pos.distance_to(wall.position) - 0.5) / off.length(), 0.0, 1.0)
 		puff(s.pos + off * 0.75, off * 0.12 + Vector3.UP * 0.25, 1.9, randf_range(1.2, 2.3), [Color("a9c93a", 0.6), Color("8fae33", 0.6), Color("c3d35a", 0.6)].pick_random(), 0.0, 1.0, STINK)
 	if randf() < delta * 5.0:  # flies love it
-		puff(s.pos + Vector3(randf_range(-1, 1), randf_range(-0.5, 1), randf_range(-1, 1)), Vector3(randf_range(-2, 2), randf_range(-1, 1), randf_range(-2, 2)), 0.9, 0.09, Color("1c1a16"), 0.0, 1.0, LITTER)
+		var fly_: Vector3 = s.pos + Vector3(randf_range(-1, 1), randf_range(-0.5, 1), randf_range(-1, 1))
+		if not ray(s.pos, fly_, get_tree().get_nodes_in_group("people")):
+			puff(fly_, Vector3(randf_range(-2, 2), randf_range(-1, 1), randf_range(-2, 2)), 0.9, 0.09, Color("1c1a16"), 0.0, 1.0, LITTER)
 
 func width(s: Dictionary) -> float:
 	return lerpf(2.6, 0.7, clampf((s.life - ALL.stink_breath.lasts + 1.2) / 1.2, 0.0, 1.0))
@@ -679,6 +713,10 @@ func get_on(p: Player) -> void:
 	burst(p.global_position + Vector3.UP * 0.2, SAND, 30, 6.0, 1.1, 0.35, 0.9, 1.0)
 
 func get_off(p: Player) -> void:
+	if Net.client and not Net.replay:  # net
+		p.ride_left = 0.05
+		return
+	Net.tell(["dismount", Net.id(p)])  # net
 	var c := p.camel
 	p.camel = null
 	p.fit(0.36, 2.2)
@@ -743,6 +781,7 @@ func fake(p: Player, way: Vector3) -> void:
 	f.powers = self
 	f.power = p.power
 	f.outfit = p.outfit.duplicate()
+	f.looks = p.looks.duplicate()
 	add_child(f)
 	f.global_position = p.global_position
 	f.add_collision_exception_with(p)
@@ -759,6 +798,7 @@ func fake(p: Player, way: Vector3) -> void:
 
 func pretend_shot(f: Mirage, goal: Vector3) -> void:
 	## Water that only looks real.
+	Net.tell(["pretend", Net.id(f), goal])  # net
 	if not f.model or not f.gun():
 		return
 	var from := f.model.global_transform * Guns.muzzle(f.gun())
@@ -805,19 +845,28 @@ func pour(c: Dictionary, delta: float) -> void:
 	c.life -= delta
 	var who := alive(c.who) as Player
 	if who and not who.knocked_out:  # it drifts after him
-		var goal := who.global_position + Vector3.UP * 5.4
+		var all := get_tree().get_nodes_in_group("people")
+		var lid := ray(who.global_position + Vector3.UP * 1.5, who.global_position + Vector3.UP * 6.6, all)
+		var goal: Vector3 = who.global_position + Vector3.UP * (5.4 if not lid else lid.position.y - who.global_position.y - 0.35)
+		# indoors it is a small one, right under the ceiling
+		c.big = move_toward(c.get("big", 1.0), 0.24 if lid else clampf(room(c.pos, 3.0).min() / 3.0, 0.24, 1.0), delta * 2.0)
+		if c.life < Powers.ALL.cloud_maker.lasts - 0.7 and c.life > 0.0:
+			c.model.scale = Vector3.ONE * c.big
 		var way: Vector3 = goal - c.pos
 		c.pos += way.limit_length(minf(way.length() * 1.2, 3.4)) * delta
 		c.model.position = c.pos + Vector3.UP * sin(clock * 1.7) * 0.08
 	for i in ceili(4.0 * most / MOST):
 		var a := randf() * TAU
-		var d := sqrt(randf()) * 3.9
+		var d: float = sqrt(randf()) * 3.9 * c.get("big", 1.0)
+		if ray(c.pos + Vector3.DOWN * 0.7, c.pos + Vector3(cos(a) * d, -0.7, sin(a) * d)):
+			continue
 		puff(c.pos + Vector3(cos(a) * d, -0.7, sin(a) * d), Vector3.DOWN * 12.0, 0.40, 0.045, Color(WET, 0.9), 0.0, 13.0)
 	if randf() < delta * 30.0:
 		var a := randf() * TAU
-		var d := sqrt(randf()) * 3.9
-		var at: Vector3 = c.pos + Vector3(cos(a) * d, 0, sin(a) * d)
-		var r := ray(at + Vector3.DOWN, at + Vector3.DOWN * 12.0)
+		var d: float = sqrt(randf()) * 3.9 * c.get("big", 1.0)
+		var from: Vector3 = c.pos + Vector3.DOWN * 0.7
+		var at := from + Vector3(cos(a) * d, 0, sin(a) * d)
+		var r := {} if ray(from, at) else ray(at, at + Vector3.DOWN * 12.0)  # not behind a wall
 		if r:
 			puff(r.position + Vector3.UP * 0.08, Vector3.UP * 0.5, 0.28, 0.4, WET, 0.0, 1.0, DROPS)
 			if randf() < 0.13:
@@ -859,7 +908,7 @@ func attract(p: Player) -> void:
 		hurt(best, 5.0, p)
 		for i in 9:
 			puff(best.global_position.lerp(p.global_position, i / 9.0) + Vector3.UP * 1.3, way * 6.0, 0.5, 0.3, Color("b8b4ff"), 0.0, 1.0, GLITTER)
-		if best is Player and not best is Mirage and best.gun():
+		if best is Player and not best is Mirage and best.gun() and not Net.client:  # net
 			var out: Dictionary = best.let_go()
 			dropped.emit(out.kind, best.global_position + Vector3.UP * 1.1, out.n, Items.tier(out))
 
@@ -870,14 +919,19 @@ func tug(p: Player, delta: float) -> void:
 		var a := randf() * TAU
 		var far := randf_range(3.0, 6.0)
 		var at := mid + Vector3(cos(a) * far, randf_range(-0.4, 1.0), sin(a) * far)
-		puff(at, (mid - at) * 2.4, 0.55, 0.28, Color("b8b4ff"), 0.0, 1.0, GLITTER)
+		if not ray(mid, at, get_tree().get_nodes_in_group("people")):
+			puff(at, (mid - at) * 2.4, 0.55, 0.28, Color("b8b4ff"), 0.0, 1.0, GLITTER)
 	if fmod(p.magnet, 0.55) < delta:
 		shock(mid, 11.0, Color("a7a2ff", 0.6))
-	for g in lying:
+	for g in lying if not Net.client else []:  # net
 		var to: Vector3 = mid - g.pos
 		if to.length() > 15.0 or not is_instance_valid(g.model):
 			continue
+		if g.kind == "vase" and is_instance_valid(Fight.game) and not Fight.game.his_team(g, p):
+			continue
 		if to.length() > 1.25:
+			if ray(g.pos + Vector3.UP * 0.45, mid + Vector3.UP * 0.4, get_tree().get_nodes_in_group("people")):
+				continue  # a wall or a floor is between them
 			var next: Vector3 = g.pos + to.normalized() * minf(11.0 * delta, to.length() - 1.2)
 			if ray(g.pos + Vector3.UP * 0.25, next + Vector3.UP * 0.25, [p]):  # over the doorstep
 				next = g.pos + Vector3.UP * 5.0 * delta
@@ -908,8 +962,12 @@ func shout(p: Player) -> void:
 	var from := p.head_spot()
 	var way := (p.aim_point() - from).normalized()
 	p.pull = 1.0
+	var stop := ray(from, from + way * 4.0, get_tree().get_nodes_in_group("people"))
+	var clear: float = from.distance_to(stop.position) - 0.3 if stop else 4.0
 	for i in 5:  # rings that roll out
 		var fast := 7.0 + i * 5.0
+		if 0.6 + i * 0.5 > clear:
+			break
 		puff(from + way * (0.6 + i * 0.5), way * fast * 1.5, 0.55, 1.6 + i * 1.1, Color("ffb3a6", 0.8), 0.0, 1.0, RING)
 	for i in 26 * most / MOST:
 		var v := (way + Vector3(randf_range(-1, 1), randf_range(-0.5, 0.5), randf_range(-1, 1)) * 0.45).normalized() * randf_range(8.0, 20.0)
@@ -989,7 +1047,7 @@ func sting(p: Player, delta: float) -> void:
 			burst(s.pos, WET, 4, 3.0, 0.25, 0.6, 0.4, 8.0, DROPS)
 	for t: Node3D in people(p):
 		var to := t.global_position - p.global_position
-		if to.length() < 1.6 and again(p, t, 0.7):
+		if to.length() < 1.6 and open_way(p.global_position + Vector3.UP * 1.1, t, [p]) and again(p, t, 0.7):
 			t.feel("push", (to * Vector3(1, 0, 1)).normalized() * 9.0 + Vector3.UP * 3.0)
 			hurt(t, 20.0, p)
 			burst(t.global_position + Vector3.UP * 1.2, Color("6fae4a"), 6, 3.0, 0.25, 0.6, 0.5, 6.0, LITTER)
@@ -998,7 +1056,7 @@ func sting(p: Player, delta: float) -> void:
 func build(p: Player) -> String:
 	var tower := p.pivot.rotation.x < -0.72
 	if tower:
-		if blocked_above(p, 6.4):
+		if blocked_above(p, 6.4) or room(p.global_position + Vector3.UP, 1.3).min() < 1.0:
 			return "No room for a tower here"
 		var here := ground_at(p.global_position, [p])
 		if not here or p.global_position.y - here.position.y > 1.5:
@@ -1028,6 +1086,8 @@ func build(p: Player) -> String:
 		if ray(eye, at, [p]):
 			continue
 		var r := ray(at + Vector3.UP * 0.8, at + Vector3.DOWN * 9.0, get_tree().get_nodes_in_group("people"))
+		if r and room(r.position + Vector3.UP * 1.2, 0.8).min() < 0.5:
+			continue  # it would grow into a wall
 		if r and absf(r.position.y - p.global_position.y) < 5.0:
 			spots.append(r.position)
 	if spots.is_empty():
@@ -1165,7 +1225,7 @@ func trample(p: Player, delta: float) -> void:
 		puff(p.global_position + Vector3(randf_range(-0.4, 0.4), 0.15, randf_range(-0.4, 0.4)) - way * 0.6, Vector3.UP * 0.9, 0.7, randf_range(0.5, 1.0), Color(SAND, 0.85), 0.5)
 	for t: Node3D in people(p):
 		var to := t.global_position - p.global_position
-		if absf(to.y) < 2.0 and Vector2(to.x, to.z).length() < 2.1 and to.dot(way) > 0.3 and again(p, t, 1.0):
+		if absf(to.y) < 2.0 and Vector2(to.x, to.z).length() < 2.1 and to.dot(way) > 0.3 and open_way(p.global_position + Vector3.UP * 1.2, t, [p]) and again(p, t, 1.0):
 			var side := way.cross(Vector3.UP) * (1.0 if to.dot(way.cross(Vector3.UP)) > 0.0 else -1.0)
 			t.feel("push", way * fast * 0.9 + side * 5.0 + Vector3.UP * 6.0)
 			hurt(t, 8.0 + fast * 1.6, p)

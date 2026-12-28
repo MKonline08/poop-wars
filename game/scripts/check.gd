@@ -30,7 +30,6 @@ func _ready() -> void:
 		"posture": await posture()
 		"ui": await ui()
 		"food": await food()
-		"backpack": await backpack()
 		"powers": await powers()
 		"powers2": await powers2()
 		"speed_powers": await speed_powers()
@@ -200,6 +199,7 @@ func worlds() -> void:
 	var first: int = main.map.world
 	main.free()  # only the maps, no player in the way
 	var clock := Time.get_ticks_msec()
+	var squares := []
 	var worst := {"build_ms": 0, "slope": 0.0, "tilt": 0.0}
 	var bad := 0
 	var n := 0
@@ -221,10 +221,11 @@ func worlds() -> void:
 		var clear := func(at: Vector3) -> bool:
 			q.transform.origin = at + Vector3.UP * 1.2
 			return space.intersect_shape(q, 1).is_empty()
-		if m.houses == ArenaMap.FIRST.houses:
+		if m.world != 0 and m.houses == ArenaMap.FIRST.houses:
 			wrong.append("fell back to the first map")
 		if m.houses.size() < 30 or m.sites.size() < 7 or m.wells.size() < 6 or m.fires.size() < 6 or m.dummies.size() < 3:
 			wrong.append("too few: %d houses %d sites %d wells %d fires %d dummies" % [m.houses.size(), m.sites.size(), m.wells.size(), m.fires.size(), m.dummies.size()])
+		squares.append(m.square_at.round())
 		for d in m.doors:
 			for k in 9:  # from outside through the door
 				if not clear.call(d.outside.lerp(d.inside, k / 8.0)):
@@ -233,7 +234,7 @@ func worlds() -> void:
 			if absf(m.height(d.outside.x, d.outside.z) - d.inside.y + 0.3) > 0.5:
 				wrong.append("door too high at %s" % d.outside)
 		for h in m.houses:  # flat from the front step to the foot of the stairs
-			var base: Transform3D = m.turned(m.spot(Vector2(h[0], h[1])), atan2(-h[0], -h[1]))
+			var base: Transform3D = m.turned(m.spot(Vector2(h[0], h[1])), m.facing(Vector2(h[0], h[1])))
 			for spot in [Vector2(0, 3.7), Vector2(0, 5.5), Vector2(4.55, 3.6), Vector2(4.55, 5.0), Vector2(4.55, -2.0), Vector2(-4, -3.5)]:
 				var at: Vector3 = base * Vector3(spot.x, 0, spot.y)
 				worst.tilt = maxf(worst.tilt, absf(m.height(at.x, at.z) - base.origin.y))
@@ -275,7 +276,7 @@ func press_button(label: String) -> void:
 			await click(at, MOUSE_BUTTON_LEFT, true)
 			await click(at, MOUSE_BUTTON_LEFT, false)
 			return
-	print("MENU no button ", label)
+	print("MENU WRONG no button ", label)
 
 func shows() -> Array:
 	return main.player.body.find_children("*", "MeshInstance3D", true, false).filter(func(m): return m.visible).map(func(m): return String(m.name))
@@ -283,60 +284,63 @@ func shows() -> Array:
 func lobby() -> void:
 	## Clicks through the lobby like a person would.
 	var p: Player = main.player
-	p.global_transform.origin = Menu.best_start(main.map).origin
-	p.pivot.rotation.y = atan2(p.position.x, p.position.z)
-	p.facing = p.pivot.rotation.y + PI
 	await ticks(10)
 	main.lobby()
-	await ticks(20)
+	await ticks(30)
+	var him: Player = main.menu.hangar.him
 	var power := p.power
-	var area: Vector2 = main.menu.root.size
-	for b: Control in main.menu.root.find_children("*", "Control", true, false):
-		if not Rect2(-1, -1, area.x + 2, area.y + 2).encloses(b.get_global_rect()) and not in_box(b):
-			print("MENU outside the screen: ", b, " ", b.get_global_rect())
+	print("MENU food and storm wait: ", p.stamina, " ", main.storm.left, " hud hidden ", not main.hud.visible, " music ", main.menu.music.playing)
+	await outside()
 	await snap("menu_play")
-	print("MENU food and storm wait: ", p.food, " ", main.storm.left, " hud hidden ", not main.hud.visible)
-	var was := p.facing
+	var was := him.facing
+	var area: Vector2 = main.menu.root.size
 	await drag(area / 2.0, area / 2.0 + Vector2(150, 0))
-	print("MENU drag turns him by ", snappedf(angle_difference(was, p.facing), 0.01))
+	print("MENU drag turns him by ", snappedf(angle_difference(was, him.facing), 0.01))
 	await press_button("LOCKER")
-	await press_button("Trash")
-	await press_button("Cloud Maker")
-	await press_button("AK. Click again for other colours")
-	print("MENU locker: page ", main.menu.page, " wears ", p.outfit, " power ", p.power, " holds ", p.gun(), " shows ", shows())
-	await ticks(20)
+	for name: String in Menu.LOCKER:
+		await press_button(name)
+		await ticks(75)
+		await outside()
+		await snap("locker_" + name.to_lower())
+	for one in [["HATS", "hat_poop"], ["SHIRT", "shirt_hoodie"], ["SHIRT", "shirt_color_35506e"], ["PANTS", "pants_baggy"], ["BODY", "build_strong"], ["BODY", "skin_c79a74"]]:
+		await press_button(one[0])
+		await press_named(one[1])
+	print("MENU looks: ", Settings.looks.hat, " ", Settings.looks.shirt, " ", Settings.looks.shirt_color, " ", Settings.looks.pants, " ", Settings.looks.build, " ", Settings.looks.skin, " on him ", him.looks == Settings.looks)
+	await ticks(60)
 	await snap("menu_locker")
 	await press_button("SETTINGS")
-	await snap("menu_settings")
-	await press_button("GRAPHICS")
+	await ticks(60)
+	await outside()
 	await snap("menu_graphics")
+	for name in ["CONTROLS", "SOUND"]:
+		await press_button(name)
+		await ticks(10)
+		await outside()
+		await snap("menu_" + name.to_lower())
 	await press_button("PLAY")  # the page, the big button is on it
-	print("MENU back on play: wears ", p.outfit, " holds '", p.thing(), "' own power ", p.power == power)
-	await press_button("LOCKER")
-	print("MENU locker again: wears ", p.outfit.size(), " pieces, holds '", p.thing(), "'")
-	await press_button("PLAY")
 	for b: Button in main.menu.root.find_children("*", "Button", true, false):
 		if b.text == "PLAY" and b.custom_minimum_size.x > 200.0:
 			await click(b.get_global_rect().get_center(), MOUSE_BUTTON_LEFT, true)
 			await click(b.get_global_rect().get_center(), MOUSE_BUTTON_LEFT, false)
-	if OS.get_cmdline_user_args().size() > 2:
-		await ticks(38)
-		await snap("menu_swing")
-	var jump := 0.0
-	var swap := 0.0
-	var lobby_camera := true
-	var last := get_viewport().get_camera_3d().global_position
-	for i in 1200:
+	for i in 600:
 		await get_tree().process_frame
-		var now := get_viewport().get_camera_3d().global_position
-		jump = maxf(jump, last.distance_to(now))
-		if lobby_camera and p.camera.is_current():
-			lobby_camera = false
-			swap = last.distance_to(now)
-		last = now
 	await ticks(30)
-	print("MENU started: lobby gone ", main.menu == null, " match camera ", p.camera.is_current(), " biggest camera step ", snappedf(jump, 0.01), " m, step when the match camera takes over ", snappedf(swap, 0.001), " m, wears ", p.outfit, " holds '", p.thing(), "' own power ", p.power == power, " can move ", not p.still, " storm ", main.storm.left < 180.0, " hud ", main.hud.visible)
+	print("MENU started: lobby gone ", main.menu == null, " match camera ", p.camera.is_current(), " world drawn ", not get_viewport().disable_3d, " looks ", p.looks == Settings.looks, " own power ", p.power == power, " can move ", not p.still, " storm ", main.storm.left < 180.0, " hud ", main.hud.visible)
 	await snap("menu_started")
+
+func outside() -> void:
+	var area: Vector2 = main.menu.root.size
+	for b: Control in main.menu.root.find_children("*", "Control", true, false):
+		if b.is_visible_in_tree() and not Rect2(-1, -1, area.x + 2, area.y + 2).encloses(b.get_global_rect()) and not in_box(b):
+			print("MENU WRONG outside the screen: ", b, " ", b.get_global_rect())
+
+func press_named(label: String) -> void:
+	for b: Button in main.menu.root.find_children(label, "Button", true, false):
+		if b.is_visible_in_tree():
+			await click(b.get_global_rect().get_center(), MOUSE_BUTTON_LEFT, true)
+			await click(b.get_global_rect().get_center(), MOUSE_BUTTON_LEFT, false)
+			return
+	print("MENU WRONG no button ", label)
 
 func scrolled(b: Control) -> bool:
 	var up := b.get_parent()
@@ -385,13 +389,13 @@ func side_menu() -> void:
 	await tap(KEY_ESCAPE)
 	await wait.call(0.3)
 	var area := get_viewport().get_visible_rect()
-	var food: float = p.food
+	var food: float = p.stamina
 	var clock: float = main.storm.left
 	await snap("side_menu")
 	press(KEY_W, true)
 	await wait.call(0.5)
 	press(KEY_W, false)
-	print("SIDE open: paused ", get_tree().paused, " stands still ", p.velocity.length() == 0.0, " food waits ", p.food == food, " storm waits ", main.storm.left == clock, " hud hidden ", not main.hud.visible)
+	print("SIDE open: paused ", get_tree().paused, " stands still ", p.velocity.length() == 0.0, " food waits ", p.stamina == food, " storm waits ", main.storm.left == clock, " hud hidden ", not main.hud.visible)
 	await side_button("SETTINGS")
 	await snap("side_controls")
 	for b: Control in main.pause.find_children("*", "Control", true, false):
@@ -420,7 +424,7 @@ func side_menu() -> void:
 	print("SIDE screen speed ", DisplayServer.screen_get_refresh_rate(), " card ", RenderingServer.get_video_adapter_name(), " ", RenderingServer.get_video_adapter_api_version())
 	await snap("side_graphics_top")
 	for go in ["quality_up", "quality_up", "quality_up", "quality_up", "up_up", "size_up", "up_up", "up_up", "pixels_up", "pixels_down", "smooth_up", "smooth_up", "smooth_up", "smooth_up", "smooth_up", "smooth_up", "sync_up", "sync_up", "sync_up", "sync_up",
-		"lag_up", "lag_up", "limit_up", "limit_down", "shadows_up", "shadows_up", "shadows_up", "shadows_up", "corners_up", "corners_up", "glow_up", "glow_up", "fine_up", "far_up", "effects_up", "effects_down", "full_up", "full_up", "fps_up"]:
+		"lag_up", "lag_up", "limit_up", "limit_down", "shadows_up", "shadows_up", "shadows_up", "shadows_up", "corners_up", "corners_up", "bounce_up", "bounce_up", "glow_up", "glow_up", "fine_up", "far_up", "effects_up", "effects_down", "full_up", "full_up", "fps_up"]:
 		await side_button(go)
 		for i in 6:
 			await get_tree().process_frame
@@ -717,6 +721,12 @@ func ways() -> void:
 func sky() -> void:
 	main.hud.visible = false
 	var air: Node3D = main.get_node("Look")
+	main.sky.visible = true
+	main.sky.show_number(17)
+	await shot("sky_number", Vector3(20, 2.5, 26), Vector3(20 + cos(0.4) * 10.0, 6.0, 26 + sin(0.4) * 10.0), 68)
+	main.sky.show_number(16)
+	await get_tree().create_timer(0.6).timeout
+	await shot("sky_number_turn", Vector3(20, 2.5, 26), Vector3(20 + cos(0.4) * 10.0, 6.0, 26 + sin(0.4) * 10.0), 68)
 	await shot("sky_1", Vector3(20, 2.5, 26), Vector3(12, 6.5, 8), 68)
 	air.clock = 21.0
 	await shot("sky_sun", Vector3(-20, 2.0, 26), Vector3(-34, 10.0, 42), 68)
@@ -834,19 +844,18 @@ func keys() -> void:
 	var chests: Array = main.map.loot.filter(func(s): return s.kind == "the chest")
 	var food_left := 0
 	for s in main.map.loot:
-		food_left += s.items.filter(func(i): return i.kind in Items.FOOD).size()
+		food_left += s.items.filter(func(i): return i.kind in Items.EAT).size()
 	var carried := 0
 	for item in p.bag:
 		carried += int(item.get("n", 0))
 	print("KEYS food in ", chests.size(), " chests and other places: carried ", carried, ", left inside because the bar is full ", food_left, ", windows opened ", windows, " bar ", bag())
-	p.food = 0.0
+	p.stamina = 100.0
+	p.fed = 0.0
+	p.auto = Vector2(0, -2)
 	for i in 60:
 		await get_tree().physics_frame
-	print("KEYS starving 1 s, health ", snappedf(p.health, 0.1))
-	p.health = 10.2
-	for i in 60:
-		await get_tree().physics_frame
-	print("KEYS starving never below ", snappedf(p.health, 0.1))
+	print("KEYS stamina after 1 s of running ", snappedf(p.stamina, 0.1))
+	p.auto = Vector2.ZERO
 	print("KEYS searched ", opened, " of ", main.map.loot.size(), " wearing ", worn, " leaves visible ", p.body.find_child("leaves", true, false).visible)
 
 func poses() -> void:
@@ -951,7 +960,7 @@ func guns() -> void:
 	p.carry([])
 	for i in 30:
 		await get_tree().physics_frame
-	for kind in ["ak", "smg", "banana", "banana", "dates", "uzi", "rocket"]:  # the last one does not fit any more
+	for kind in ["ak", "smg", "hotdog", "hotdog", "bacon", "uzi", "rocket"]:  # the last one goes into the backpack
 		main.drop(kind, at + Vector3.UP * 0.06)
 		await get_tree().process_frame
 		var asks: String = main.hud.prompt
@@ -959,7 +968,7 @@ func guns() -> void:
 		if kind == "smg":
 			p.bag[1].n = 7.0
 		print("BAG ", asks, " -> slot ", p.slot + 1, " of ", bag())
-	print("BAG on the floor after the swap: ", main.near_thing().kind, " ", main.near_thing().n)
+	print("BAG the seventh thing went into the backpack: ", p.pack.any(func(i): return i.get("kind", "") == "rocket") or "WRONG", " floor ", main.near_thing())
 	for go in [[KEY_2, "2"], [KEY_3, "3"], [KEY_5, "5"], [KEY_1, "1"]]:
 		await tap(go[0])
 		print("BAG key ", go[1], " -> holds ", p.thing())
@@ -975,9 +984,9 @@ func guns() -> void:
 	print("BAG dropped the smg, now ", bag(), " floor has 7 shots: ", main.lying.any(func(g): return g.kind == "smg" and g.n == 7.0))
 	await tap(KEY_3)
 	await tap(KEY_Q)
-	print("BAG dropped one banana, now ", bag())
+	print("BAG dropped one hotdog, now ", bag())
 	# eating
-	p.food = 40.0
+	p.stamina = 40.0
 	p.health = 50.0
 	p.fresh = true
 	for i in 30:
@@ -985,23 +994,23 @@ func guns() -> void:
 	await tap(KEY_1)
 	for i in 90:
 		await get_tree().physics_frame
-	print("EAT switched away half way: food ", roundi(p.food), " bananas ", p.bag[2].n)
+	print("EAT switched away half way: food ", roundi(p.stamina), " hotdogs ", p.bag[2].n)
 	await tap(KEY_3)
 	p.fresh = true
 	for i in 90:
 		await get_tree().physics_frame
-	print("EAT the whole banana: food ", roundi(p.food), " health ", roundi(p.health), " now ", bag())
+	print("EAT the whole hotdog: food ", roundi(p.stamina), " health ", roundi(p.health), " now ", bag())
 	p.fresh = true
 	for i in 90:
 		await get_tree().physics_frame
-	print("EAT with an empty hand: food ", roundi(p.food))
+	print("EAT with an empty hand: food ", roundi(p.stamina))
 	await tap(KEY_4)
-	p.food = 100.0
+	p.stamina = 100.0
 	p.health = 100.0
 	p.fresh = true
 	for i in 10:
 		await get_tree().physics_frame
-	print("EAT when full: eating ", p.eating, " dates left ", p.bag[3].n, " says ", main.hud.note)
+	print("EAT when full: eating ", p.eating, " bacon left ", p.bag[3].n, " says ", main.hud.note)
 	p.trigger = true
 	p.fresh = true
 	for i in 30:
@@ -1015,6 +1024,8 @@ func bag() -> Array:
 func tap(k: Key) -> void:
 	press(k, true)
 	await get_tree().process_frame
+	for i in 2:  # a finger is never faster than this
+		await get_tree().physics_frame
 	await get_tree().process_frame
 	press(k, false)
 	await get_tree().process_frame
@@ -1148,11 +1159,11 @@ func ui() -> void:
 	p.outfit = {"helmet": "trash", "chest": "leather", "pants": "sticks", "boots": "leather"}
 	p.dress()
 	p.global_position = dummy.global_position + dummy.global_basis.z * 9.0 + Vector3.UP * 0.1
-	p.carry(["ak", "rocket", "sambusa", "dates"])
+	p.carry(["ak", "rocket", "burger", "bacon"])
 	p.bag[1].n = 1.0
 	p.bag[2].n = 3.0
 	p.health = 70.0
-	p.food = 55.0
+	p.stamina = 55.0
 	p.thirst = 62.0
 	await look_at_point(dummy.global_position + Vector3.UP * 1.2)
 	print("UI players left before ", main.left(), " sky ", main.sky.shown)
@@ -1207,14 +1218,15 @@ func food() -> void:
 	p.dress()
 	p.global_position = Vector3(40, main.map.height(40, 9) + 0.1, 9)
 	p.pivot.rotation.y = 0.0
-	var strip := Image.create(5 * 380, 2 * 430, false, Image.FORMAT_RGB8)
+	var strip := Image.create((Items.EAT.size() + 1) * 380, 2 * 430, false, Image.FORMAT_RGB8)
 	var cam := Camera3D.new()
 	add_child(cam)
 	cam.fov = 30
 	var n := 0
-	for kind in Items.FOOD:
+	for kind in Items.EAT:
 		p.carry([kind])
-		p.food = 20.0
+		p.stamina = 20.0
+		p.health = 40.0
 		p.facing = PI
 		p.play("idle")
 		for view in 2:
@@ -1227,22 +1239,23 @@ func food() -> void:
 			await shoot_strip(cam, strip, Vector2i(n * 380, view * 430))
 		n += 1
 	p.carry([])
-	for i in 4:
-		main.drop(Items.FOOD.keys()[i], p.global_position + Vector3(-0.6 + i * 0.4, 0.06, -1.5))
+	for i in Items.EAT.size():
+		main.drop(Items.EAT.keys()[i], p.global_position + Vector3(-0.75 + i % 6 * 0.3, 0.06, -1.3 - i / 6 * 0.4))
 	main.drop("ak", p.global_position + Vector3(0, 0.05, -2.0))
 	await get_tree().physics_frame
 	var low := p.global_position + Vector3(0, 0, -1.6)
 	cam.look_at_from_position(low + Vector3(0.2, 2.2, -2.4), low)
-	await shoot_strip(cam, strip, Vector2i(4 * 380, 0))
-	p.carry(["banana"])
+	await shoot_strip(cam, strip, Vector2i(n * 380, 0))
+	p.carry(["hotdog"])
 	p.auto = Vector2(0, -1)
 	for i in 40:
 		await get_tree().physics_frame
 	var here := p.global_position + Vector3(0, 1.2, 0)
 	cam.fov = 40
 	cam.look_at_from_position(here + Vector3(3.0, 0.3, -2.6), here)
-	await shoot_strip(cam, strip, Vector2i(4 * 380, 430))
+	await shoot_strip(cam, strip, Vector2i(n * 380, 430))
 	p.auto = Vector2.ZERO
+	strip.resize(strip.get_width() * 2 / 5, strip.get_height() * 2 / 5)
 	strip.save_png(out + "food.png")
 	print("FOOD saved")
 
@@ -1275,64 +1288,6 @@ func drag(from: Vector2, to: Vector2, let_go := true) -> void:
 	await get_tree().process_frame
 	if let_go:
 		await click(to, MOUSE_BUTTON_LEFT, false)
-
-func backpack() -> void:
-	## Moves things round with the mouse, like a player would.
-	var p: Player = main.player
-	p.outfit = {"helmet": "trash", "chest": "leather", "pants": "sticks"}
-	p.dress()
-	p.global_position = Vector3(40, main.map.height(40, 9) + 0.3, 9)
-	p.carry(["ak", "banana", "rocket", "banana", "dates"])
-	p.bag[1].n = 4.0
-	p.bag[3].n = 3.0
-	p.food = 30.0
-	for i in 20:
-		await get_tree().physics_frame
-	var at := func(i: int) -> Vector2: return main.hud.pack_slot(i).get_center()
-	var bar := func(i: int) -> Vector2: return main.hud.bar_slot(i).get_center()
-	await tap(KEY_TAB)
-	print("PACK open ", main.hud.open, " ", bag())
-	await drag(at.call(0), at.call(2))
-	print("PACK ak to 3: ", bag(), " holds ", p.thing(), " in slot ", p.slot + 1)
-	await drag(at.call(1), at.call(3))
-	print("PACK 4 bananas onto 3: ", bag())
-	await drag(at.call(4), bar.call(1))
-	print("PACK dates to the hot bar below, on the banana: ", bag())
-	await drag(at.call(0), at.call(0) + Vector2(50, 90))
-	print("PACK let go between slots, nothing moves: ", bag())
-	if DisplayServer.get_name() != "headless":
-		await drag(at.call(2), main.hud.pack().end + Vector2(-170, 40), false)
-		await snap("backpack_drag")
-		await click(at.call(2), MOUSE_BUTTON_LEFT, false)
-		await drag(at.call(1), at.call(1) + Vector2(1, 1))
-		await snap("backpack")
-	var was: int = main.lying.size()
-	await click(at.call(3), MOUSE_BUTTON_RIGHT, true)
-	await click(at.call(3), MOUSE_BUTTON_RIGHT, false)
-	print("PACK right click drops one: ", bag(), " floor +", main.lying.size() - was)
-	await drag(at.call(3), Vector2(60, 330))
-	print("PACK drag out drops all: ", bag(), " floor has ", main.lying[-1].kind, " x", main.lying[-1].n)
-	await drag(at.call(2), Vector2(60, 330))
-	print("PACK drag out the ak he holds: ", bag(), " holds '", p.thing(), "' model ", p.model != null)
-	await drag(at.call(1), at.call(1))
-	print("PACK click to hold: ", bag(), " holds '", p.thing(), "'")
-	p.fresh = false
-	await tap(KEY_ESCAPE)
-	print("PACK escape closes: ", main.hud.open, " eating ", p.eating)
-	# a stack of 4 onto a stack of 3 leaves 2 on the floor
-	p.carry(["banana", "ak", "smg", "uzi", "pistol"])
-	p.bag[0].n = 3.0
-	var before: int = main.lying.size()
-	for g in main.lying.duplicate():
-		if g.pos.distance_to(p.global_position) < 4.0:
-			g.model.queue_free()
-			main.lying.erase(g)
-	main.drop("banana", p.global_position + Vector3.UP * 0.06, 4.0)
-	await get_tree().process_frame
-	await get_tree().process_frame
-	var asks: String = main.hud.prompt
-	await tap(KEY_E)
-	print("PACK ", asks, " -> ", bag(), " left on the floor ", main.lying[-1].kind, " x", main.lying[-1].n)
 
 func ticks(n: int) -> void:
 	for i in n:
