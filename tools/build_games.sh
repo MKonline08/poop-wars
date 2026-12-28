@@ -20,5 +20,5 @@ for a in "$@"; do
 	[ "$a" = x64 ] && name="Windows x64" || name="Windows ARM"
 	mkdir -p "$out/$a"
 	"$G" --headless --path "$(win "$work")" --export-release "$name" "$(win "$(cd "$out/$a" && pwd)")/PoopWars.exe" > "$out/$a.log" 2>&1
-	echo "$a $?"; grep -E "Parse Error|SCRIPT ERROR|ERROR: .*(ncrypt|emplate)" "$out/$a.log" | head -5
+	[ -s "$out/$a/PoopWars.exe" ] && echo "$a made" || echo "$a FAILED"; grep -E "Parse Error|SCRIPT ERROR|ERROR: .*(ncrypt|emplate)" "$out/$a.log" | head -5
 done

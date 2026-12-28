@@ -18,10 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # angle is only a spare for PCs without Vulkan and Direct3D 12. The ARM one needs newer Microsoft tools than there are here
-        include:
-          - {arch: x86_64, angle: "yes"}
-          - {arch: arm64, angle: "no"}
+        arch: [x86_64, arm64]
     env:
       SKIP: ${{ inputs.only != '' && inputs.only != matrix.arch }}
     steps:
@@ -38,11 +35,10 @@ jobs:
       - if: env.SKIP != 'true'
         run: pip install scons==4.8.1 zstandard
       - if: env.SKIP != 'true'
-        name: Parts for Direct3D, OpenGL and AccessKit
+        name: Parts for Direct3D and AccessKit
         shell: bash
         run: |
           python misc/scripts/install_d3d12_sdk_windows.py
-          python misc/scripts/install_angle.py
           python misc/scripts/install_accesskit.py
       - if: env.SKIP != 'true'
         name: Compile
@@ -51,7 +47,8 @@ jobs:
           SCRIPT_AES256_ENCRYPTION_KEY: ${{ secrets.GAME_KEY }}
         run: |
           [ ${#SCRIPT_AES256_ENCRYPTION_KEY} = 64 ] || { echo "GAME_KEY is missing"; exit 1; }
-          scons platform=windows arch=${{ matrix.arch }} target=template_release production=yes lto=none debug_symbols=no d3d12=yes angle=${{ matrix.angle }} accesskit=yes -j4
+          # angle is only a spare for PCs without Vulkan and Direct3D 12, and it needs newer Microsoft tools than there are here
+          scons platform=windows arch=${{ matrix.arch }} target=template_release production=yes lto=none debug_symbols=no d3d12=yes angle=no accesskit=yes -j4
           ls -la bin
       - if: env.SKIP != 'true'
         uses: actions/upload-artifact@v4
