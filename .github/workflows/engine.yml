@@ -1,7 +1,12 @@
 # Makes the engine files (export templates) that can open the locked game files. Only by hand: Actions > Engine > Run workflow.
 # The key is the secret GAME_KEY of this repo. It has to be the same one that locks the files, see tools/build_games.sh.
 name: Engine
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: Only this one (x86_64 or arm64). Empty - both
+        default: ""
 permissions:
   contents: read
 env:
@@ -13,32 +18,43 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        arch: [x86_64, arm64]
+        # angle is only a spare for PCs without Vulkan and Direct3D 12. The ARM one needs newer Microsoft tools than there are here
+        include:
+          - {arch: x86_64, angle: "yes"}
+          - {arch: arm64, angle: "no"}
+    env:
+      SKIP: ${{ inputs.only != '' && inputs.only != matrix.arch }}
     steps:
-      - uses: actions/checkout@v4
+      - if: env.SKIP != 'true'
+        uses: actions/checkout@v4
         with:
           repository: godotengine/godot
           ref: ${{ env.GODOT }}
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - if: env.SKIP != 'true'
+        uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install scons==4.8.1 zstandard
-      - name: Parts for Direct3D, OpenGL and AccessKit
+      - if: env.SKIP != 'true'
+        run: pip install scons==4.8.1 zstandard
+      - if: env.SKIP != 'true'
+        name: Parts for Direct3D, OpenGL and AccessKit
         shell: bash
         run: |
           python misc/scripts/install_d3d12_sdk_windows.py
           python misc/scripts/install_angle.py
           python misc/scripts/install_accesskit.py
-      - name: Compile
+      - if: env.SKIP != 'true'
+        name: Compile
         shell: bash
         env:
           SCRIPT_AES256_ENCRYPTION_KEY: ${{ secrets.GAME_KEY }}
         run: |
           [ ${#SCRIPT_AES256_ENCRYPTION_KEY} = 64 ] || { echo "GAME_KEY is missing"; exit 1; }
-          scons platform=windows arch=${{ matrix.arch }} target=template_release production=yes lto=none debug_symbols=no d3d12=yes angle=yes accesskit=yes -j4
+          scons platform=windows arch=${{ matrix.arch }} target=template_release production=yes lto=none debug_symbols=no d3d12=yes angle=${{ matrix.angle }} accesskit=yes -j4
           ls -la bin
-      - uses: actions/upload-artifact@v4
+      - if: env.SKIP != 'true'
+        uses: actions/upload-artifact@v4
         with:
           name: engine-${{ matrix.arch }}
           path: bin/godot.windows.template_release.${{ matrix.arch }}.exe
