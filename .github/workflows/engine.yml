@@ -23,7 +23,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install scons==4.8.1
+      - run: pip install scons==4.8.1 zstandard
       - name: Parts for Direct3D, OpenGL and AccessKit
         shell: bash
         run: |
